@@ -144,6 +144,7 @@ constructor(
 
     override fun stop() {
         val component = this.component ?: return
+        statusBarModePerDisplayRepository.onStatusBarViewDestroyed(component)
         lifecycleListeners.forEach { it.onStatusBarViewDestroyed(component) }
     }
 
