@@ -90,6 +90,7 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController 
     private final StatusBarContentInsetsProvider mContentInsetsProvider;
     private final LogBuffer mLogBuffer;
     private final MultiDisplayStatusBarLogger mMultiDisplayLogger;
+    private final Optional<UnfoldTransitionProgressProvider> mUnfoldTransitionProgressProvider;
     private final int mDisplayId;
     private int mBarHeight = -1;
     private final State mCurrentState = new State();
@@ -111,6 +112,8 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController 
                 }
             };
 
+    private final JankMonitorTransitionProgressListener mJankMonitorTransitionProgressListener;
+
     @AssistedInject
     public StatusBarWindowControllerImpl(
             @Assisted Context context,
@@ -124,6 +127,7 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController 
             @Assisted int displayId,
             MultiDisplayStatusBarLogger multiDisplayLogger) {
         mContext = context;
+        mUnfoldTransitionProgressProvider = unfoldTransitionProgressProvider;
         mDisplayId = displayId;
         mWindowManager = windowManager;
         mStatusBarConfigurationController = statusBarConfigurationController;
@@ -139,11 +143,14 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController 
         if (mBarHeight < 0) {
             mBarHeight = SystemBarUtils.getStatusBarHeight(mContext);
         }
-        unfoldTransitionProgressProvider.ifPresent(
-                unfoldProgressProvider -> unfoldProgressProvider.addCallback(
-                        new JankMonitorTransitionProgressListener(
-                                /* attachedViewProvider=*/ () -> mStatusBarWindowView)));
-    }
+    mJankMonitorTransitionProgressListener =
+        new JankMonitorTransitionProgressListener(
+            /* attachedViewProvider= */ () -> mStatusBarWindowView);
+
+    unfoldTransitionProgressProvider.ifPresent(
+        unfoldProgressProvider ->
+            unfoldProgressProvider.addCallback(mJankMonitorTransitionProgressListener));
+  }
 
     @Override
     public int getStatusBarHeight() {
@@ -203,6 +210,11 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController 
 
     @Override
     public void stop() {
+        mUnfoldTransitionProgressProvider.ifPresent(
+                unfoldProgressProvider ->
+                        unfoldProgressProvider.removeCallback(
+                                mJankMonitorTransitionProgressListener));
+
         try {
             mWindowManager.removeView(mStatusBarWindowView);
             mMultiDisplayLogger.logStatusBarWindowRemoved(mDisplayId);
