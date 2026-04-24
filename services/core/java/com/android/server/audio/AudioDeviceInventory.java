@@ -1391,6 +1391,7 @@ public class AudioDeviceInventory {
                             + "attributes change for type=" + wdcs.mAttributes.getType());
                 }
             }
+            mDeviceBroker.postUpdateCommunicationRouteClient("onSetWiredDeviceConnectionState");
             sendDeviceConnectionIntent(type, wdcs.mState,
                     wdcs.mAttributes.getAddress(), wdcs.mAttributes.getName());
             updateAudioRoutes(type, wdcs.mState);
