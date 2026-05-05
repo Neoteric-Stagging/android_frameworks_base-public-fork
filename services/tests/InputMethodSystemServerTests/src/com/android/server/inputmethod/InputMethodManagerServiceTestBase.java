@@ -265,7 +265,7 @@ public class InputMethodManagerServiceTestBase {
         final var ioHandler = spy(Handler.createAsync(mIoThread.getLooper()));
         doReturn(true).when(ioHandler).post(any());
 
-        mInputMethodManagerService = new InputMethodManagerService(mContext,
+        mInputMethodManagerService = new InputMethodManagerService(mContext, false,
                 InputMethodManagerService.shouldEnableConcurrentMultiUserMode(mContext),
                 mServiceThread.getLooper(), ioHandler,
                 unusedUserId -> mMockInputMethodBindingController);
@@ -286,7 +286,7 @@ public class InputMethodManagerServiceTestBase {
         // TODO(b/352615651): Consider just synthesizing test InputMethodInfo then injecting it.
         AdditionalSubtypeMapRepository.initializeIfNecessary(mUserId);
         final var rawMethodMap = InputMethodManagerService.queryRawInputMethodServiceMap(mContext,
-                mUserId);
+                mUserId, false);
         userData.mRawInputMethodMap.set(rawMethodMap);
         final var settings = InputMethodSettings.create(rawMethodMap.toInputMethodMap(
                 AdditionalSubtypeMap.EMPTY_MAP, DirectBootAwareness.AUTO, true /* userUnlocked */),
