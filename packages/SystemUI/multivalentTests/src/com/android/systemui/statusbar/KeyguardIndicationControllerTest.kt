@@ -2021,6 +2021,18 @@ class KeyguardIndicationControllerTest : KeyguardIndicationControllerBaseTest() 
         )
     }
 
+    @Test
+    fun nullCoExAcquisitionMsgIds_doesNotNPE() {
+        createController(/* initializeCoExAcquisitionIds*/ false)
+        fingerprintUnlockIsPossibleAndAllowed()
+
+        mKeyguardUpdateMonitorCallback.onBiometricHelp(
+            BiometricFaceConstants.FACE_ACQUIRED_SENSOR_DIRTY, // beverlyt
+            "Soft face error",
+            BiometricSourceType.FACE,
+        )
+    }
+
     private fun screenIsTurningOn() {
         whenever(mScreenLifecycle.screenState).thenReturn(ScreenLifecycle.SCREEN_TURNING_ON)
     }
