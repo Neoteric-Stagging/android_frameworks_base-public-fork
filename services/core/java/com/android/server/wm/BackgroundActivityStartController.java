@@ -345,6 +345,11 @@ public class BackgroundActivityStartController {
         return activity != null && packageName.equals(activity.getPackageName());
     }
 
+    private boolean isUserVisible(int userId) {
+        return getService().mWindowManager != null
+                && getService().mWindowManager.isUserVisible(userId);
+    }
+
     @VisibleForTesting class BalState {
 
         private final String mCallingPackage;
@@ -1340,8 +1345,12 @@ public class BackgroundActivityStartController {
         // don't abort if the callingUid has SYSTEM_ALERT_WINDOW permission
         if (getService().hasSystemAlertWindowPermission(state.mCallingUid, state.mCallingPid,
                 state.mCallingPackage)) {
-            return new BalVerdict(BAL_ALLOW_SAW_PERMISSION,
-                    "SYSTEM_ALERT_WINDOW permission is granted").allowNewTask();
+            int callingUserId = UserHandle.getUserId(state.mCallingUid);
+            if (isUserVisible(callingUserId)) {
+                return new BalVerdict(BAL_ALLOW_SAW_PERMISSION,
+                        "SYSTEM_ALERT_WINDOW permission is granted and user is visible")
+                        .allowNewTask();
+            }
         }
         return BalVerdict.BLOCK;
     };
@@ -1436,8 +1445,12 @@ public class BackgroundActivityStartController {
         if (allowAlways
                 && getService().hasSystemAlertWindowPermission(state.mRealCallingUid,
                 state.mRealCallingPid, state.mRealCallingPackage)) {
-            return new BalVerdict(BAL_ALLOW_SAW_PERMISSION,
-                    "SYSTEM_ALERT_WINDOW permission is granted").allowNewTask();
+            int callingUserId = UserHandle.getUserId(state.mRealCallingUid);
+            if (isUserVisible(callingUserId)) {
+                return new BalVerdict(BAL_ALLOW_SAW_PERMISSION,
+                        "SYSTEM_ALERT_WINDOW permission is granted and user is visible")
+                        .allowNewTask();
+            }
         }
         return BalVerdict.BLOCK;
     };
