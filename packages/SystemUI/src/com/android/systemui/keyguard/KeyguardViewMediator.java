@@ -2880,9 +2880,6 @@ public class KeyguardViewMediator implements CoreStartable,
         return false;
     }
 
-    public void setSwitchingUser(boolean switching) {
-        mUpdateMonitor.setSwitchingUser(switching);
-    }
 
     /**
      * This broadcast receiver should be registered with the SystemUI permission.
