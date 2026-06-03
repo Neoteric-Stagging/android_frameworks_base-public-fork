@@ -395,6 +395,7 @@ public class CachedAppOptimizer {
         }
     }
 
+    // LINT.IfChange(compact_profile)
     // This indicates the compaction we want to perform
     public enum CompactProfile {
         NONE, // No compaction
@@ -402,6 +403,7 @@ public class CachedAppOptimizer {
         ANON, // Anon compaction
         FULL // File+anon compaction
     }
+    // LINT.ThenChange(services/core/jni/com_android_server_am_CachedAppOptimizer.cpp:compact_profile)
 
     // This indicates who initiated the compaction request
     public enum CompactSource { APP, SHELL }
