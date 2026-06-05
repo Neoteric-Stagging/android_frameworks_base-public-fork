@@ -15577,7 +15577,9 @@ public class AudioService extends IAudioService.Stub
      * Retrieves all audioMixes registered with the AudioPolicyManager
      * @return list of registered audio mixes
      */
+    @android.annotation.EnforcePermission(MODIFY_AUDIO_ROUTING)
     public List<AudioMix> getRegisteredPolicyMixes() {
+        super.getRegisteredPolicyMixes_enforcePermission();
         synchronized (mAudioPolicies) {
             return mAudioSystem.getRegisteredPolicyMixes();
         }
