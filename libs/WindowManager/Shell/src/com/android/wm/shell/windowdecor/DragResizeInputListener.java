@@ -90,7 +90,7 @@ class DragResizeInputListener implements AutoCloseable {
     final IBinder mClientToken;
 
     private final SurfaceControl mDecorationSurface;
-    private TaskResizeInputEventReceiver mInputEventReceiver;
+    private @Nullable TaskResizeInputEventReceiver mInputEventReceiver;
 
     private final Context mContext;
     private final @ShellBackgroundThread ShellExecutor mBgExecutor;
@@ -382,6 +382,7 @@ class DragResizeInputListener implements AutoCloseable {
         }
         if (mInputEventReceiver != null) {
             mInputEventReceiver.dispose();
+            mInputEventReceiver = null;
         }
         if (mSinkInputChannel != null) {
             mSinkInputChannel.dispose();
