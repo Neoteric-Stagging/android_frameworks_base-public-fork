@@ -843,6 +843,9 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
     void setDividerPosition(int position, boolean applyLayoutChange) {
         mDividerPosition = position;
         updateBounds(mDividerPosition);
+        if (mSplitWindowManager.getDividerView() != null) {
+            mSplitWindowManager.getDividerView().onDividerPositionChanged();
+        }
         if (applyLayoutChange) {
             mSplitLayoutHandler.onLayoutSizeChanged(this);
         }
