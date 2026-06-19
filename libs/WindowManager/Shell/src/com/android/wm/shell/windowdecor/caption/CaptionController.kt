@@ -355,6 +355,7 @@ abstract class CaptionController<T>(
         if (!isCaptionVisible || !params.isInsetSource) {
             captionInsets?.remove(wct)
             captionInsets = null
+            return
         }
         // Caption inset is the full width of the task with the |captionHeight| and
         // positioned at the top of the task bounds, also in absolute coordinates.
