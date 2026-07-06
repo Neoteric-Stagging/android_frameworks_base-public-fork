@@ -15,6 +15,7 @@
  */
 package android.media;
 
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -987,12 +988,16 @@ public final class MediaMetadata implements Parcelable {
         }
 
         /**
-         * Creates a {@link MediaMetadata} instance with the specified fields.
+         * Creates a {@link MediaMetadata} instance with the specified fields,
+         * optionally skipping bitmap scaling.
          *
+         * @param scaleBitmaps Whether to scale bitmaps that exceed the dimension limit.
          * @return The new MediaMetadata instance
          */
-        public MediaMetadata build() {
-            if (mBitmapDimensionLimit != Integer.MAX_VALUE) {
+        @Hide
+        @NonNull
+        public MediaMetadata build(boolean scaleBitmaps) {
+            if (scaleBitmaps && mBitmapDimensionLimit != Integer.MAX_VALUE) {
                 for (String key : mBundle.keySet()) {
                     Object value = mBundle.get(key);
                     if (value instanceof Bitmap) {
@@ -1005,6 +1010,15 @@ public final class MediaMetadata implements Parcelable {
                 }
             }
             return new MediaMetadata(mBundle, mBitmapDimensionLimit);
+        }
+
+        /**
+         * Creates a {@link MediaMetadata} instance with the specified fields.
+         *
+         * @return The new MediaMetadata instance
+         */
+        public MediaMetadata build() {
+            return build(true);
         }
 
         private Bitmap scaleBitmap(Bitmap bmp, int maxDimension) {
