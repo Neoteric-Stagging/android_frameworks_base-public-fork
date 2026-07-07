@@ -211,11 +211,13 @@ public class LocalBluetoothLeBroadcast implements LocalBluetoothProfile {
                         unregisterServiceCallBack(mBroadcastCallback);
                         mCachedBroadcastCallbackExecutorMap.clear();
                         resetCacheInfo();
+                        mServiceBroadcast = null;
                     }
                     if ((profile == BluetoothProfile.LE_AUDIO_BROADCAST_ASSISTANT)
                             && mIsBroadcastAssistantProfileReady) {
                         mIsBroadcastAssistantProfileReady = false;
                         unregisterBroadcastAssistantCallback(mBroadcastAssistantCallback);
+                        mServiceBroadcastAssistant = null;
                     }
 
                     if (!mIsBroadcastAssistantProfileReady && !mIsBroadcastProfileReady) {
@@ -1191,6 +1193,13 @@ public class LocalBluetoothLeBroadcast implements LocalBluetoothProfile {
     private void stopLocalSourceReceivers() {
         if (DEBUG) {
             Log.d(TAG, "stopLocalSourceReceivers()");
+        }
+        if (mServiceBroadcastAssistant == null) {
+            Log.w(
+                    TAG,
+                    "stopLocalSourceReceivers: mServiceBroadcastAssistant is null; skipping source"
+                        + " removal.");
+            return;
         }
         for (BluetoothDevice device : mServiceBroadcastAssistant.getConnectedDevices()) {
             for (BluetoothLeBroadcastReceiveState receiveState :
