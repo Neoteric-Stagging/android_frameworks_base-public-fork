@@ -1509,7 +1509,7 @@ public class ScrollView extends FrameLayout {
                     mFlingStrictSpan = null;
                 }
             }
-            scrollBy(dx, dy);
+            scrollBy(0, dy);
         }
         mLastScroll = AnimationUtils.currentAnimationTimeMillis();
     }
