@@ -1003,6 +1003,11 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
             final String key = in.getKey();
             final int size = in.getDataSize();
 
+            if (size < 0) {
+                Slog.e(TAG, "Invalid data size " + size + " for key " + key + ", skipping");
+                continue;
+            }
+
             if (excludedKeysForPackage != null && excludedKeysForPackage.contains(key)) {
                 Slog.i(TAG, "Skipping blocked key " + key);
                 in.skipEntityData();
