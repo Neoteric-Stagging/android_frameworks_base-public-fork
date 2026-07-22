@@ -2452,7 +2452,8 @@ public final class PowerManagerService extends SystemService
                     + eventTime + ", uid=" + uid);
         }
         if (!mBootCompleted || !mSystemReady
-                || hasWakeLockKeepingGroupAsleep(powerGroup.getWakeLockSummaryLocked())) {
+                || (powerGroup.getWakefulnessLocked() == WAKEFULNESS_ASLEEP
+                && hasWakeLockKeepingGroupAsleep(powerGroup.getWakeLockSummaryLocked()))) {
             return false;
         }
         return powerGroup.dreamLocked(eventTime, uid, allowWake);
@@ -2498,7 +2499,8 @@ public final class PowerManagerService extends SystemService
         }
 
         if (!mSystemReady || !mBootCompleted
-                || hasWakeLockKeepingGroupAsleep(powerGroup.getWakeLockSummaryLocked())) {
+                || (powerGroup.getWakefulnessLocked() == WAKEFULNESS_ASLEEP
+                && hasWakeLockKeepingGroupAsleep(powerGroup.getWakeLockSummaryLocked()))) {
             return false;
         }
 
