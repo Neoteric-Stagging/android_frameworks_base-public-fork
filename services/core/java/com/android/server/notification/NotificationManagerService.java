@@ -13250,6 +13250,7 @@ public class NotificationManagerService extends SystemService {
             }
 
             String summarization = record.getSummarization();
+            ShortcutInfo shortcutInfo = record.getShortcutInfo();
             if (android.security.Flags.appLockCore()) {
                 StatusBarNotification sbn = record.getSbn();
                 // remove Smart actions/replies if the package is locked and it's not the NAS
@@ -13259,6 +13260,25 @@ public class NotificationManagerService extends SystemService {
                     smartActions = null;
                     smartReplies = null;
                     summarization = null;
+                    if (record.getShortcutInfo() != null) {
+                        // Keep the app's user and package so that bubbles can still launch the
+                        // shortcut. ShortcutInfo.Builder would take them from our own context.
+                        final ShortcutInfo s = record.getShortcutInfo();
+                        final String label = mListeners.getPkgLabelFromSbn(sbn);
+                        shortcutInfo = new ShortcutInfo(s.getUserId(), s.getId(), s.getPackage(),
+                                s.getActivity(), /* icon= */ null, /* title= */ label,
+                                /* titleResId= */ 0, /* titleResName= */ null, /* text= */ label,
+                                /* textResId= */ 0, /* textResName= */ null,
+                                /* disabledMessage= */ null, /* disabledMessageResId= */ 0,
+                                /* disabledMessageResName= */ null, s.getCategories(),
+                                /* intentsWithExtras= */ null, s.getRank(), /* extras= */ null,
+                                s.getLastChangedTimestamp(),
+                                s.isLongLived() ? ShortcutInfo.FLAG_LONG_LIVED : 0,
+                                /* iconResId= */ 0, /* iconResName= */ null,
+                                /* bitmapPath= */ null, /* iconUri= */ null,
+                                s.getDisabledReason(), /* persons= */ null, s.getLocusId(),
+                                /* startingThemeResName= */ null, /* capabilityBindings= */ null);
+                    }
                 }
             }
 
@@ -13282,7 +13302,7 @@ public class NotificationManagerService extends SystemService {
                     record.canBubble(),
                     record.isTextChanged(),
                     record.isConversation(),
-                    record.getShortcutInfo(),
+                    shortcutInfo,
                     record.getNotification().isBubbleNotification(),
                     record.getProposedImportance(),
                     hasSensitiveContent,
@@ -15478,7 +15498,8 @@ public class NotificationManagerService extends SystemService {
             return sbn.cloneShallow(redacted);
         }
 
-        private String getPkgLabelFromSbn(StatusBarNotification sbn) {
+        @VisibleForTesting
+        String getPkgLabelFromSbn(StatusBarNotification sbn) {
             ApplicationInfo appInfo = sbn.getNotification().extras.getParcelable(
                     EXTRA_BUILDER_APPLICATION_INFO, ApplicationInfo.class);
             if (appInfo != null) {
@@ -15510,7 +15531,7 @@ public class NotificationManagerService extends SystemService {
                     (originalNotification.isBubbleNotification() && isAppLocked) || !isAppLocked)) {
                 Person sender;
                 if (isAppLocked) {
-                    // Once an locked notification has been bubbled, keep the sender.
+                    // Once a locked notification has been bubbled, keep the sender.
                     MessagingStyle.Message latestMessage = MessagingStyle.findLatestIncomingMessage(
                             ((MessagingStyle) redactedNotifBuilder.getStyle()).getMessages());
 
