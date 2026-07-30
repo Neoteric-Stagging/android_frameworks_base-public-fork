@@ -657,8 +657,12 @@ public class DisplayImeController implements DisplayController.OnDisplaysChanged
             mAnimation.addUpdateListener(animation -> {
                 SurfaceControl.Transaction t = mTransactionPool.acquire();
                 final float value = (float) animation.getAnimatedValue();
-                final int x = mImeSourceControl.getSurfacePosition().x;
-                final int initialY = mImeSourceControl.getSurfacePosition().y;
+                final int x = mImeSourceControl != null
+                        ? mImeSourceControl.getSurfacePosition().x
+                        : (int) initialX;
+                final int initialY = mImeSourceControl != null
+                        ? mImeSourceControl.getSurfacePosition().y
+                        : (int) defaultY;
                 final int y = (int) (initialY + (1f - value) * mImeFrame.height());
                 t.setPosition(animatingLeash, x, y);
                 final float alpha = (mAnimateAlpha || isFloating) ? value : 1f;
@@ -730,8 +734,13 @@ public class DisplayImeController implements DisplayController.OnDisplaysChanged
                             mCancelled);
                     SurfaceControl.Transaction t = mTransactionPool.acquire();
                     if (!mCancelled) {
-                        final int x = mImeSourceControl.getSurfacePosition().x;
-                        final int y = mImeSourceControl.getSurfacePosition().y
+                        final int x = mImeSourceControl != null
+                                ? mImeSourceControl.getSurfacePosition().x
+                                : (int) initialX;
+                        final int y =
+                                (mImeSourceControl != null
+                                    ? mImeSourceControl.getSurfacePosition().y
+                                    : (int) defaultY)
                                 + (show ? 0 : mImeFrame.height());
                         t.setPosition(animatingLeash, x, y);
                         t.setAlpha(animatingLeash, 1f);
