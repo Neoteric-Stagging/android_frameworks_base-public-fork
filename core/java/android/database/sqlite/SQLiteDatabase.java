@@ -182,6 +182,7 @@ public final class SQLiteDatabase extends SQLiteClosable {
     // and close guard when the database is garbage collected.
     // INVARIANT: Guarded by mLock.
     private Cleaner.Cleanable mCleanable;
+    private CleanupAction mCleanupActionLocked;
 
     // True if the database has attached databases.
     // INVARIANT: Guarded by mLock.
@@ -571,6 +572,11 @@ public final class SQLiteDatabase extends SQLiteClosable {
 
             cleanable = mCleanable;
             mCleanable = null;
+
+            if (mCleanupActionLocked != null) {
+                mCleanupActionLocked.setGraceful();
+                mCleanupActionLocked = null;
+            }
         }
 
         synchronized (sActiveDatabases) {
@@ -1215,8 +1221,8 @@ public final class SQLiteDatabase extends SQLiteClosable {
             assert mConnectionPoolLocked == null;
             mConnectionPoolLocked = SQLiteConnectionPool.open(mConfigurationLocked);
             mCloseGuardLocked.open("close");
-            mCleanable = SystemCleaner.cleaner().register(this,
-                    new CleanupAction(mConnectionPoolLocked, mCloseGuardLocked));
+            mCleanupActionLocked = new CleanupAction(mConnectionPoolLocked, mCloseGuardLocked);
+            mCleanable = SystemCleaner.cleaner().register(this, mCleanupActionLocked);
         }
 
         synchronized (sActiveDatabases) {
@@ -3384,10 +3390,15 @@ public final class SQLiteDatabase extends SQLiteClosable {
     private static final class CleanupAction implements Runnable {
         private final SQLiteConnectionPool mPool;
         private final CloseGuard mCloseGuard;
+        private volatile boolean mGraceful;
 
         public CleanupAction(SQLiteConnectionPool pool, CloseGuard closeGuard) {
             mPool = pool;
             mCloseGuard = closeGuard;
+        }
+
+        public void setGraceful() {
+            mGraceful = true;
         }
 
         @Override
@@ -3397,7 +3408,7 @@ public final class SQLiteDatabase extends SQLiteClosable {
                 mCloseGuard.close();
             }
             if (mPool != null) {
-                mPool.close();
+                mPool.close(!mGraceful);
             }
         }
     }
