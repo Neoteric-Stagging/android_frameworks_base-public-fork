@@ -344,7 +344,14 @@ public class GraphicsEnvironment {
         }
 
         // Include the app's lib directory in all cases
-        layerPaths += mLibrarySearchPaths;
+        if (layerPaths == null) {
+            layerPaths = "";
+        }
+        if (mLibrarySearchPaths != null) {
+            layerPaths += mLibrarySearchPaths;
+        } else {
+            mLibrarySearchPaths = "";
+        }
         setLayerPaths(mClassLoader, layerPaths);
     }
 
