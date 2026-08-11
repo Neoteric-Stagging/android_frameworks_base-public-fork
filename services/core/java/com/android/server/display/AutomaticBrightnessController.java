@@ -106,6 +106,8 @@ public class AutomaticBrightnessController {
     // the user is satisfied with the result before storing the sample.
     private static final int BRIGHTNESS_ADJUSTMENT_SAMPLE_DEBOUNCE_MILLIS = 10000;
 
+    private static final long SHORT_TERM_MODEL_TIMEOUT_TIME_NOT_SET = -1;
+
     private static final int MSG_UPDATE_AMBIENT_LUX = 1;
     private static final int MSG_BRIGHTNESS_ADJUSTMENT_SAMPLE = 2;
     private static final int MSG_INVALIDATE_CURRENT_SHORT_TERM_MODEL = 3;
@@ -263,6 +265,8 @@ public class AutomaticBrightnessController {
     // vice-versa.
     private final ShortTermModel mShortTermModel;
     private final ShortTermModel mPausedShortTermModel;
+    private long mShortTermModelTimeoutTimeMillis = SHORT_TERM_MODEL_TIMEOUT_TIME_NOT_SET;
+    private long mPausedShortTermModelTimeoutTimeMillis = SHORT_TERM_MODEL_TIMEOUT_TIME_NOT_SET;
 
     // Controls Brightness range (including High Brightness Mode).
     private final BrightnessRangeController mBrightnessRangeController;
@@ -550,10 +554,17 @@ public class AutomaticBrightnessController {
             Slog.d(TAG, "Display policy transitioning from " + oldPolicy + " to " + policy);
         }
         if (!isInteractivePolicy(policy) && isInteractivePolicy(oldPolicy) && !isInIdleMode()) {
+            mShortTermModelTimeoutTimeMillis = mClock.elapsedRealtime()
+                    + mCurrentBrightnessMapper.getShortTermModelTimeout();
             mHandler.sendEmptyMessageDelayed(MSG_INVALIDATE_CURRENT_SHORT_TERM_MODEL,
                     mCurrentBrightnessMapper.getShortTermModelTimeout());
         } else if (isInteractivePolicy(policy) && !isInteractivePolicy(oldPolicy)) {
             mHandler.removeMessages(MSG_INVALIDATE_CURRENT_SHORT_TERM_MODEL);
+            if (mShortTermModelTimeoutTimeMillis >= 0
+                    && mClock.elapsedRealtime() >= mShortTermModelTimeoutTimeMillis) {
+                mShortTermModel.invalidate();
+            }
+            mShortTermModelTimeoutTimeMillis = SHORT_TERM_MODEL_TIMEOUT_TIME_NOT_SET;
         }
         return true;
     }
@@ -1192,11 +1203,16 @@ public class AutomaticBrightnessController {
         ShortTermModel tempShortTermModel = new ShortTermModel();
         tempShortTermModel.set(mCurrentBrightnessMapper.getUserLux(),
                 mCurrentBrightnessMapper.getUserBrightness(), /* valid= */ true);
+        final long timeout = mCurrentBrightnessMapper.getShortTermModelTimeout();
         mHandler.removeMessages(MSG_INVALIDATE_PAUSED_SHORT_TERM_MODEL);
+        if (mPausedShortTermModelTimeoutTimeMillis >= 0
+                && mClock.elapsedRealtime() >= mPausedShortTermModelTimeoutTimeMillis) {
+            mPausedShortTermModel.invalidate();
+        }
+        mPausedShortTermModelTimeoutTimeMillis = mClock.elapsedRealtime() + timeout;
         // Send delayed timeout
         mHandler.sendEmptyMessageAtTime(MSG_INVALIDATE_PAUSED_SHORT_TERM_MODEL,
-                mClock.uptimeMillis()
-                        + mCurrentBrightnessMapper.getShortTermModelTimeout());
+                mClock.uptimeMillis() + timeout);
 
         Slog.i(TAG, "mPreviousShortTermModel: " + mPausedShortTermModel);
         // new brightness mapper
@@ -1415,6 +1431,7 @@ public class AutomaticBrightnessController {
 
                 case MSG_INVALIDATE_CURRENT_SHORT_TERM_MODEL:
                     mShortTermModel.invalidate();
+                    mShortTermModelTimeoutTimeMillis = SHORT_TERM_MODEL_TIMEOUT_TIME_NOT_SET;
                     break;
 
                 case MSG_UPDATE_FOREGROUND_APP:
@@ -1427,6 +1444,7 @@ public class AutomaticBrightnessController {
 
                 case MSG_INVALIDATE_PAUSED_SHORT_TERM_MODEL:
                     mPausedShortTermModel.invalidate();
+                    mPausedShortTermModelTimeoutTimeMillis = SHORT_TERM_MODEL_TIMEOUT_TIME_NOT_SET;
                     break;
             }
         }
@@ -1474,6 +1492,11 @@ public class AutomaticBrightnessController {
          * Returns current time in milliseconds since boot, not counting time spent in deep sleep.
          */
         long uptimeMillis();
+
+        /**
+         * Returns current time in milliseconds since boot, including time spent in deep sleep.
+         */
+        long elapsedRealtime();
 
         /**
          * Gets the time on either the elapsedTime or the uptime scale, depending on how we
@@ -1659,6 +1682,12 @@ public class AutomaticBrightnessController {
             return SystemClock.uptimeMillis();
         }
 
+        @Override
+        public long elapsedRealtime() {
+            return SystemClock.elapsedRealtime();
+        }
+
+        @Override
         public long getSensorEventScaleTime() {
             return SystemClock.elapsedRealtime();
         }
