@@ -23,6 +23,7 @@ import static com.android.text.flags.Flags.contextMenuHideUnavailableItems;
 
 import android.R;
 import android.animation.ValueAnimator;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -1246,7 +1247,9 @@ public class Editor {
      * Adjusts selection to the word under last touch offset. Return true if the operation was
      * successfully performed.
      */
-    boolean selectCurrentWord() {
+    @Hide
+    @VisibleForTesting
+    public boolean selectCurrentWord() {
         if (!mTextView.canSelectText()) {
             return false;
         }
@@ -1420,7 +1423,9 @@ public class Editor {
         return TextUtils.packRangeInLong(offset, offset);
     }
 
-    private boolean touchPositionIsInSelection() {
+    @Hide
+    @VisibleForTesting
+    public boolean touchPositionIsInSelection() {
         int selectionStart = mTextView.getSelectionStart();
         int selectionEnd = mTextView.getSelectionEnd();
 
@@ -1435,6 +1440,9 @@ public class Editor {
             Selection.setSelection((Spannable) mTextView.getText(), selectionStart, selectionEnd);
         }
 
+        if (!hasSelectionController()) {
+            return false;
+        }
         SelectionModifierCursorController selectionController = getSelectionController();
         int minOffset = selectionController.getMinTouchOffset();
         int maxOffset = selectionController.getMaxTouchOffset();
@@ -1577,6 +1585,9 @@ public class Editor {
     }
 
     private long getLastTouchOffsets() {
+        if (!hasSelectionController()) {
+            return 0;
+        }
         SelectionModifierCursorController selectionController = getSelectionController();
         final int minOffset = selectionController.getMinTouchOffset();
         final int maxOffset = selectionController.getMaxTouchOffset();
@@ -2586,7 +2597,9 @@ public class Editor {
      *
      * @return true if the drag was started.
      */
-    private boolean selectCurrentWordAndStartDrag() {
+    @Hide
+    @VisibleForTesting
+    public boolean selectCurrentWordAndStartDrag() {
         if (mInsertionActionModeRunnable != null) {
             mTextView.removeCallbacks(mInsertionActionModeRunnable);
         }
@@ -2601,9 +2614,12 @@ public class Editor {
             return false;
         }
         stopTextActionModeWithPreservingSelection();
-        getSelectionController().enterDrag(
-                SelectionModifierCursorController.DRAG_ACCELERATOR_MODE_WORD);
-        return true;
+        if (hasSelectionController()) {
+            getSelectionController().enterDrag(
+                    SelectionModifierCursorController.DRAG_ACCELERATOR_MODE_WORD);
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -2620,7 +2636,9 @@ public class Editor {
         return true;
     }
 
-    boolean startActionModeInternal(@TextActionMode int actionMode) {
+    @Hide
+    @VisibleForTesting
+    public boolean startActionModeInternal(@TextActionMode int actionMode) {
         if (extractedTextModeWillBeStarted()) {
             return false;
         }
@@ -2815,7 +2833,9 @@ public class Editor {
         }
     }
 
-    protected void stopTextActionMode() {
+    @Hide
+    @VisibleForTesting
+    public void stopTextActionMode() {
         if (mTextActionMode != null) {
             // This will hide the mSelectionModifierCursorController
             mTextActionMode.finish();
@@ -2842,7 +2862,9 @@ public class Editor {
     /**
      * @return True if this view supports selection handles.
      */
-    boolean hasSelectionController() {
+    @Hide
+    @VisibleForTesting
+    public boolean hasSelectionController() {
         return mSelectionControllerEnabled;
     }
 
@@ -4716,16 +4738,21 @@ public class Editor {
             mHasSelection = mode == TextActionMode.SELECTION
                     || (mTextIsSelectable && mode == TextActionMode.TEXT_LINK);
             if (mHasSelection) {
-                SelectionModifierCursorController selectionController = getSelectionController();
-                if (selectionController.mStartHandle == null) {
-                    // As these are for initializing selectionController, hide() must be called.
-                    loadHandleDrawables(false /* overwrite */);
-                    selectionController.initHandles();
-                    selectionController.hide();
+                if (hasSelectionController()) {
+                    SelectionModifierCursorController selectionController =
+                            getSelectionController();
+                    if (selectionController.mStartHandle == null) {
+                        // As these are for initializing selectionController, hide() must be called.
+                        loadHandleDrawables(false /* overwrite */);
+                        selectionController.initHandles();
+                        selectionController.hide();
+                    }
+                    mHandleHeight = Math.max(
+                            mSelectHandleLeft.getMinimumHeight(),
+                            mSelectHandleRight.getMinimumHeight());
+                } else {
+                    mHandleHeight = 0;
                 }
-                mHandleHeight = Math.max(
-                        mSelectHandleLeft.getMinimumHeight(),
-                        mSelectHandleRight.getMinimumHeight());
             } else {
                 InsertionPointCursorController insertionController = getInsertionController();
                 if (insertionController != null) {
