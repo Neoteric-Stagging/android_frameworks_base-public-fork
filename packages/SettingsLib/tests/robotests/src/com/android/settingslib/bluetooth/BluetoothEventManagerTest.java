@@ -35,6 +35,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Looper;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.platform.test.flag.junit.SetFlagsRule;
@@ -371,6 +372,20 @@ public class BluetoothEventManagerTest {
         verify(mBluetoothCallback)
                 .onAclConnectionStateChanged(
                         mCachedBluetoothDevice, BluetoothAdapter.STATE_CONNECTED);
+    }
+
+    @Test
+    public void dispatchAclConnectionStateChanged_aclDisconnectedDeviceNotFound_noDeviceAdded() {
+        when(mCachedDeviceManager.findDevice(mBluetoothDevice)).thenReturn(null);
+        mBluetoothEventManager.registerCallback(mBluetoothCallback);
+        mIntent = new Intent(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        mIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mBluetoothDevice);
+
+        mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        verify(mCachedDeviceManager, never()).addDevice(any());
+        verify(mBluetoothCallback, never()).onAclConnectionStateChanged(any(), anyInt());
     }
 
     /**
