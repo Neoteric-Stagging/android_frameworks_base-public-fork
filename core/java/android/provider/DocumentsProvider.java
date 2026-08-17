@@ -1369,6 +1369,7 @@ public abstract class DocumentsProvider extends ContentProvider {
 
             out.putParcelable(DocumentsContract.EXTRA_RESULT, path);
         } else if (METHOD_GET_DOCUMENT_METADATA.equals(method)) {
+            enforceReadPermissionInner(documentUri, getCallingAttributionSource());
             return getDocumentMetadata(documentId);
         } else if (Flags.enableDocumentsTrashApi()) {
             if (METHOD_TRASH_DOCUMENT.equals(method)) {
