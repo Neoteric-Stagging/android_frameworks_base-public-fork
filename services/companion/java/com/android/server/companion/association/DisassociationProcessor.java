@@ -372,12 +372,14 @@ public class DisassociationProcessor {
         requireNonNull(packageName);
 
         Binder.withCleanCallingIdentity(() -> {
-            final PackageManager packageManager = mContext.getPackageManager();
             final UserHandle user = UserHandle.of(userId);
+            final PackageManager userPackageManager = mContext.createContextAsUser(
+                user, 0).getPackageManager();
+            final PackageManager packageManager = mContext.getPackageManager();
 
             PermissionsUtils.getIndividualPermissionsFromKeys(permissionSetKeys).stream()
                     .filter(permission ->
-                            packageManager.checkPermission(permission, packageName)
+                            userPackageManager.checkPermission(permission, packageName)
                                 == PackageManager.PERMISSION_GRANTED
                             && !checkIfOtherAssociationsNeedPermission(
                                     packageName, userId, permission))
@@ -416,8 +418,9 @@ public class DisassociationProcessor {
 
     private void reconcileNonProfileDevicesPermissions(String packageName, int userId) {
         Binder.withCleanCallingIdentity(() -> {
-            final PackageManager packageManager = mContext.getPackageManager();
             final UserHandle user = UserHandle.of(userId);
+            final PackageManager userPackageManager = mContext.createContextAsUser(user, 0).getPackageManager();
+            final PackageManager packageManager = mContext.getPackageManager();
 
             PermissionsUtils.getIndividualPermissionsFromKeys(
                     mAssociationStore.getAssociationsByPackage(userId, packageName).stream()
@@ -430,7 +433,7 @@ public class DisassociationProcessor {
                             .collect(Collectors.toSet())
                     ).stream()
                     .filter(permission ->
-                            packageManager.checkPermission(permission, packageName)
+                            userPackageManager.checkPermission(permission, packageName)
                                     != PackageManager.PERMISSION_GRANTED
                     )
                     .forEach(permission ->
