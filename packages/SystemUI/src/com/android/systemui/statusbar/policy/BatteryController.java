@@ -92,6 +92,15 @@ public interface BatteryController extends DemoMode,
     boolean isAodPowerSave();
 
     /**
+     * Returns {@code true} if power saver is on and the active policy forces night mode.
+     * Returns {@code false} if power saver is off, or if power saver is on but the active
+     * policy does not force night mode.
+     */
+    default boolean isForceNightModePowerSave() {
+        return false;
+    }
+
+    /**
      * Initializes the class.
      */
     default void init() { }
