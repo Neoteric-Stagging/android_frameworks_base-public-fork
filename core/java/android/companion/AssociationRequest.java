@@ -19,6 +19,8 @@ package android.companion;
 import static android.Manifest.permission.ASSOCIATE_COMPANION_DEVICES;
 import static android.Manifest.permission.REQUEST_COMPANION_SELF_MANAGED;
 
+import static android.companion.CompanionResources.ALLOWED_EXTRA_PERMISSIONS;
+
 import static java.util.Objects.requireNonNull;
 
 import android.Manifest;
@@ -365,10 +367,6 @@ public final class AssociationRequest implements Parcelable {
     private final boolean mRemoteAiAgentSupported;
 
     private static final int DISPLAY_NAME_LENGTH_LIMIT = 1024;
-
-    private static final Set<String> ALLOWED_EXTRA_PERMISSIONS = Set.of(
-            PERMISSION_GROUP_NEARBY
-    );
 
     private AssociationRequest(Builder builder) {
         mSingleDevice = builder.mSingleDevice;

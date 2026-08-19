@@ -16,6 +16,10 @@
 
 package android.companion;
 
+import static android.companion.AssociationRequest.PERMISSION_GROUP_NEARBY;
+
+import java.util.Set;
+
 /**
  * @hide
  */
@@ -51,4 +55,7 @@ public final class CompanionResources {
     public static final String EXTRA_ASSOCIATION = "association";
     public static final int RESULT_CODE_ASSOCIATION_APPROVED = 0;
     public static final String EXTRA_MAC_ADDRESS = "mac_address";
+
+    // Extra permissions that an AssociationRequest may ask for
+    public static final Set<String> ALLOWED_EXTRA_PERMISSIONS = Set.of(PERMISSION_GROUP_NEARBY);
 }
