@@ -241,7 +241,7 @@ public abstract class AbstractRemoteService<S extends AbstractRemoteService<S, I
             mService.asBinder().unlinkToDeath(this, 0);
         }
         updateServicelicationExitInfo(mComponentName, mUserId);
-        mConnecting = true;
+        mConnecting = false;
         mService = null;
         mServiceDied = true;
         cancelScheduledUnbind();
@@ -422,12 +422,12 @@ public abstract class AbstractRemoteService<S extends AbstractRemoteService<S, I
     private void scheduleUnbind(boolean delay) {
         long unbindDelay = getTimeoutIdleBindMillis();
 
-        if (unbindDelay <= PERMANENT_BOUND_TIMEOUT_MS) {
-            if (mVerbose) Slog.v(mTag, "not scheduling unbind when value is " + unbindDelay);
-            return;
-        }
-
-        if (!delay) {
+        if (delay) {
+            if (unbindDelay <= PERMANENT_BOUND_TIMEOUT_MS) {
+                if (mVerbose) Slog.v(mTag, "not scheduling unbind when value is " + unbindDelay);
+                return;
+            }
+        } else {
             unbindDelay = 0;
         }
 
@@ -537,12 +537,12 @@ public abstract class AbstractRemoteService<S extends AbstractRemoteService<S, I
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
             if (mVerbose) Slog.v(mTag, "onServiceConnected()");
-            if (mDestroyed || !mConnecting) {
+            mConnecting = false;
+            if (mDestroyed || !mBound) {
                 // This is abnormal. Unbinding the connection has been requested already.
                 Slog.wtf(mTag, "onServiceConnected() was dispatched after unbindService.");
                 return;
             }
-            mConnecting = false;
             try {
                 service.linkToDeath(AbstractRemoteService.this, 0);
             } catch (RemoteException re) {
@@ -566,6 +566,7 @@ public abstract class AbstractRemoteService<S extends AbstractRemoteService<S, I
         @Override
         public void onBindingDied(ComponentName name) {
             if (mVerbose) Slog.v(mTag, "onBindingDied()");
+            mConnecting = false;
             scheduleUnbind(false);
         }
     }
