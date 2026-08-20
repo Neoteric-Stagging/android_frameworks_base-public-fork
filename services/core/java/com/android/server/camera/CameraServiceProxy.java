@@ -1015,6 +1015,7 @@ public class CameraServiceProxy extends SystemService
         public void onShellCommand(FileDescriptor in, FileDescriptor out, FileDescriptor err,
                 String[] args, ShellCallback callback, ResultReceiver resultReceiver)
                 throws RemoteException {
+            Binder.enforceShellCommandUid(resultReceiver);
             new CSPShellCmd(CameraServiceProxy.this)
                 .exec(this, in, out, err, args, callback, resultReceiver);
         }
