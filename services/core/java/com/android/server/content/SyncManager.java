@@ -1256,7 +1256,7 @@ public class SyncManager {
                                         true /* validateExtras */);
                             } catch (IllegalArgumentException e) {
                                 Slog.w(TAG, "Dropping init sync for " + info.toSafeString()
-                                        + ", invalid extras");
+                                        + ", invalid extras: " + e.getMessage());
                                 continue;
                             }
                         } else {
@@ -1280,7 +1280,7 @@ public class SyncManager {
                                     true /* validateExtras */);
                         } catch (IllegalArgumentException e) {
                             Slog.w(TAG, "Dropping sync for " + info.toSafeString()
-                                    + ", invalid extras");
+                                    + ", invalid extras: " + e.getMessage());
                             continue;
                         }
                     } else {
@@ -3642,7 +3642,7 @@ public class SyncManager {
                             ContentResolver.SYNC_EXEMPTION_NONE, true /* validateExtras */);
                 } catch (IllegalArgumentException e) {
                     Slog.w(TAG, "Dropping periodic sync request for " + target.toSafeString()
-                            + ", invalid extras");
+                            + ", invalid extras: " + e.getMessage());
                     return;
                 }
             } else {
