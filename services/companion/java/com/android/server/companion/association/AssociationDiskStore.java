@@ -174,7 +174,7 @@ import java.util.concurrent.ConcurrentMap;
  * }</pre>
  */
 @SuppressLint("LongLogTag")
-public final class AssociationDiskStore {
+public class AssociationDiskStore {
     private static final String TAG = "CDM_AssociationDiskStore";
 
     private static final String DELIMITER = "|";
