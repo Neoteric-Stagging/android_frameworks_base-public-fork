@@ -2529,6 +2529,7 @@ static void nativeSetKeyRemapping(JNIEnv* env, jobject nativeImplObj, jintArray 
     const std::vector<int32_t> toKeycodes = getIntArray(env, toKeyCodesArr);
     if (fromKeycodes.size() != toKeycodes.size()) {
         jniThrowRuntimeException(env, "FromKeycodes and toKeycodes cannot match.");
+        return;
     }
     NativeInputManager* im = getNativeInputManager(env, nativeImplObj);
     std::unordered_map<int32_t, int32_t> keyRemapping;
@@ -2544,6 +2545,7 @@ static void nativeSetKeyRemappingForDevice(JNIEnv* env, jobject nativeImplObj, j
     const std::vector<int32_t> toKeycodes = getIntArray(env, toKeyCodesArr);
     if (fromKeyCodes.size() != toKeycodes.size()) {
         jniThrowRuntimeException(env, "FromKeycodes and toKeycodes sizes don't match.");
+        return;
     }
     NativeInputManager* im = getNativeInputManager(env, nativeImplObj);
     std::unordered_map<int32_t, int32_t> keyRemapping;
@@ -2559,6 +2561,7 @@ static void nativeSetKeyToAxisRemappingForDevice(JNIEnv* env, jobject nativeImpl
     const std::vector<int32_t> toAxis = getIntArray(env, toAxisArr);
     if (fromKeyCodes.size() != toAxis.size()) {
         jniThrowRuntimeException(env, "FromKeycodes and toAxis sizes don't match.");
+        return;
     }
     NativeInputManager* im = getNativeInputManager(env, nativeImplObj);
     std::map<KeyCode, MotionEventAxis> keyToAxisRemapping;
@@ -2574,6 +2577,7 @@ static void nativeSetAxisRemappingForDevice(JNIEnv* env, jobject nativeImplObj, 
     const std::vector<int32_t> toAxisVec = getIntArray(env, toKAxisArr);
     if (fromAxisVec.size() != toAxisVec.size()) {
         jniThrowRuntimeException(env, "FromAxis and toAxis sizes don't match.");
+        return;
     }
     NativeInputManager* im = getNativeInputManager(env, nativeImplObj);
     std::unordered_map<int32_t, int32_t> axisRemapping;
