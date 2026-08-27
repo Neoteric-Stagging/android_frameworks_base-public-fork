@@ -2493,15 +2493,9 @@ public class AccountManagerService
                 }
             }
         }
-        final long accountId = accounts.accountsDb.findDeAccountId(account);
-        logRecord(
-                AccountsDb.DEBUG_ACTION_CALLED_ACCOUNT_REMOVE,
-                AccountsDb.TABLE_ACCOUNTS,
-                accountId,
-                accounts,
-                callingUid);
         try {
-            new RemoveAccountSession(accounts, response, account, expectActivityLaunch).bind();
+            new RemoveAccountSession(accounts, response, account, expectActivityLaunch,
+                    callingUid).bind();
         } finally {
             restoreCallingIdentity(identityToken);
         }
@@ -2558,12 +2552,15 @@ public class AccountManagerService
 
     private class RemoveAccountSession extends Session {
         final Account mAccount;
+        final int mCallingUid;
+
         public RemoveAccountSession(UserAccounts accounts, IAccountManagerResponse response,
-                Account account, boolean expectActivityLaunch) {
+                Account account, boolean expectActivityLaunch, int callingUid) {
             super(accounts, response, account.type, expectActivityLaunch,
                     true /* stripAuthTokenFromResult */, account.name,
                     false /* authDetailsRequired */);
             mAccount = account;
+            mCallingUid = callingUid;
         }
 
         @Override
@@ -2574,6 +2571,13 @@ public class AccountManagerService
 
         @Override
         public void run() throws RemoteException {
+            final long accountId = mAccounts.accountsDb.findDeAccountId(mAccount);
+            logRecord(
+                    AccountsDb.DEBUG_ACTION_CALLED_ACCOUNT_REMOVE,
+                    AccountsDb.TABLE_ACCOUNTS,
+                    accountId,
+                    mAccounts,
+                    mCallingUid);
             mAuthenticator.getAccountRemovalAllowed(this, mAccount);
         }
 
@@ -2584,7 +2588,7 @@ public class AccountManagerService
                     && !result.containsKey(AccountManager.KEY_INTENT)) {
                 final boolean removalAllowed = result.getBoolean(AccountManager.KEY_BOOLEAN_RESULT);
                 if (removalAllowed) {
-                    removeAccountInternal(mAccounts, mAccount, getCallingUid());
+                    removeAccountInternal(mAccounts, mAccount, mCallingUid);
                 }
                 IAccountManagerResponse response = getResponseAndClose();
                 if (response != null) {
