@@ -252,6 +252,21 @@ public class NoOpAudioSystemAdapter extends AudioSystemAdapter {
     }
 
     @Override
+    public int setAppVolume(@NonNull String packageName, float volume) {
+        return AudioSystem.SUCCESS;
+    }
+
+    @Override
+    public int setAppMute(@NonNull String packageName, boolean mute) {
+        return AudioSystem.SUCCESS;
+    }
+
+    @Override
+    public int resetAppVolumes() {
+        return AudioSystem.SUCCESS;
+    }
+
+    @Override
     public List<android.media.audiopolicy.AudioMix> getRegisteredPolicyMixes() {
         return Collections.emptyList();
     }
