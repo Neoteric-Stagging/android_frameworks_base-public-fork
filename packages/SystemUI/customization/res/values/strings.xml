@@ -22,4 +22,10 @@
 
     <!-- default clock face description [CHAR LIMIT=NONE]-->
     <string name="clock_default_description">Digital default</string>
+
+    <!-- Clock Maker clock face name [CHAR LIMIT=NONE] -->
+    <string name="clock_maker_name">Clock Maker</string>
+
+    <!-- Clock Maker clock face description [CHAR LIMIT=NONE] -->
+    <string name="clock_maker_description">Custom clock crafted in Clock Maker</string>
 </resources>

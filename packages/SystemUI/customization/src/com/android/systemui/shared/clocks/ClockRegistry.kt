@@ -40,6 +40,7 @@ import com.android.systemui.plugins.keyguard.ui.clocks.ClockPickerConfig
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockProvider
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockProviderPlugin
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockSettings
+import com.android.systemui.shared.clocks.maker.ClockMakerConfig
 import com.android.systemui.util.ThreadAssert
 import java.io.PrintWriter
 import java.util.concurrent.ConcurrentHashMap
@@ -282,7 +283,9 @@ open class ClockRegistry(
     // TODO(b/267372164): Migrate to flows
     var settings: ClockSettings? = null
         protected set(value) {
-            if (field != value) {
+            val isMakerConfigChanged =
+                !ClockMakerConfig.sameInMetadata(field?.metadata, value?.metadata)
+            if (field != value || isMakerConfigChanged) {
                 beginChangeTrace(field?.clockId, value?.clockId)
                 field = value
                 verifyLoadedProviders()

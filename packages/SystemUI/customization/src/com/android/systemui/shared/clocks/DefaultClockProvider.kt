@@ -36,6 +36,8 @@ import com.android.systemui.plugins.keyguard.ui.clocks.ClockSettings
 import com.android.systemui.shared.clocks.controller.FlexClockController
 import com.android.systemui.shared.clocks.controller.FlexClockController.Companion.buildPresetGroup
 import com.android.systemui.shared.clocks.controller.FlexClockController.Companion.getDefaultAxes
+import com.android.systemui.shared.clocks.maker.CLOCK_MAKER_ID
+import com.android.systemui.shared.clocks.maker.ClockMakerController
 
 private val TAG = DefaultClockProvider::class.simpleName
 const val DEFAULT_CLOCK_ID = "DEFAULT"
@@ -59,6 +61,7 @@ constructor(
     override fun getClocks(): List<ClockMetadata> {
         return listOf(
             ClockMetadata(DEFAULT_CLOCK_ID),
+            ClockMetadata(CLOCK_MAKER_ID),
             ClockMetadata(FLEX_CLOCK_ID, isDeprecated = true, replacementTarget = DEFAULT_CLOCK_ID),
         )
     }
@@ -66,6 +69,10 @@ constructor(
     override fun createClock(ctx: Context, settings: ClockSettings): ClockController {
         if (getClocks().all { it.clockId != settings.clockId }) {
             throw IllegalArgumentException("${settings.clockId} is unsupported by $TAG")
+        }
+
+        if (settings.clockId == CLOCK_MAKER_ID) {
+            return ClockMakerController(ctx, resources, settings)
         }
 
         val buffers = messageBuffers ?: ClockMessageBuffers(ClockLogger.DEFAULT_MESSAGE_BUFFER)
@@ -95,6 +102,18 @@ constructor(
     override fun getClockPickerConfig(settings: ClockSettings): ClockPickerConfig {
         if (getClocks().all { it.clockId != settings.clockId }) {
             throw IllegalArgumentException("${settings.clockId} is unsupported by $TAG")
+        }
+
+        if (settings.clockId == CLOCK_MAKER_ID) {
+            return ClockPickerConfig(
+                id = CLOCK_MAKER_ID,
+                name = resources.getString(R.string.clock_maker_name),
+                description = resources.getString(R.string.clock_maker_description),
+                thumbnail = resources.getDrawable(R.drawable.clock_maker_thumbnail, null),
+                isReactiveToTone = true,
+                axes = emptyList(),
+                presetConfig = null,
+            )
         }
 
         val fontAxes = getDefaultAxes(settings).merge(settings.axes)
