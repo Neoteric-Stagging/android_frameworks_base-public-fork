@@ -211,6 +211,26 @@
     <string name="statusbar_volte_title">HD calling</string>
     <string name="statusbar_vowifi_title">Wi-Fi calling</string>
 
+    <!-- NowBar: titles of live activities and events -->
+    <string name="now_bar_recording">Recording screen</string>
+    <string name="now_bar_sharing">Sharing screen</string>
+    <string name="now_bar_casting">Casting</string>
+    <string name="now_bar_charging">Charging</string>
+    <!-- NowBar: buttons -->
+    <string name="now_bar_stop">Stop</string>
+    <string name="now_bar_turn_off">Turn off</string>
+    <string name="now_bar_call_answer">Answer</string>
+    <string name="now_bar_call_decline">Decline</string>
+    <string name="now_bar_call_hang_up">Hang up</string>
+    <!-- NowBar: accessibility labels -->
+    <string name="now_bar_expand">Expand</string>
+    <string name="now_bar_collapse">Collapse</string>
+    <string name="now_bar_open">Open app</string>
+    <string name="now_bar_hide">Hide</string>
+    <string name="now_bar_next">Show next activity</string>
+    <string name="now_bar_seek">Playback position</string>
+    <string name="now_bar_change_output">Change output device</string>
+
     <!-- Status bar network traffic monitor strings -->
     <string name="kilobitspersecond_short">kb/s</string>
     <string name="megabitspersecond_short">Mb/s</string>

@@ -7221,6 +7221,34 @@ public final class Settings {
                 "status_bar_ticker_tick_duration";
 
         /**
+         * Whether to show live activities in NowBar instead of status bar chips.
+         * Default 1
+         * @hide
+         */
+        public static final String NOW_BAR_ENABLED = "now_bar_enabled";
+
+        /**
+         * Whether NowBar shows playing media.
+         * Default 1
+         * @hide
+         */
+        public static final String NOW_BAR_MEDIA = "now_bar_media";
+
+        /**
+         * Whether NowBar briefly shows notifications that don't pop on screen.
+         * Default 1
+         * @hide
+         */
+        public static final String NOW_BAR_NOTIFICATIONS = "now_bar_notifications";
+
+        /**
+         * Whether NowBar shows device events, like charging or a connected headset.
+         * Default 1
+         * @hide
+         */
+        public static final String NOW_BAR_SYSTEM_EVENTS = "now_bar_system_events";
+
+        /**
          * Whether to play notification sound and vibrations when the screen is on
          * @hide
          */

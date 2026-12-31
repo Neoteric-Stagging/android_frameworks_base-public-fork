@@ -31,6 +31,7 @@ import com.android.systemui.display.domain.interactor.ConnectedDisplayInteractor
 import com.android.systemui.kosmos.mainCoroutineContext
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.log.logcatLogBuffer
+import com.android.systemui.neoteric.nowbar.data.nowBarRepository
 import com.android.systemui.privacy.PrivacyApplication
 import com.android.systemui.privacy.PrivacyItem
 import com.android.systemui.privacy.PrivacyItemController
@@ -82,6 +83,7 @@ class SystemEventCoordinatorTest(flags: FlagsParameterization) : SysuiTestCase()
                 connectedDisplayInteractor,
                 logcatLogBuffer("SystemEventCoordinatorTest"),
                 kosmos.mainCoroutineContext,
+                kosmos.nowBarRepository,
             )
             .apply { attachScheduler(scheduler) }
     }
