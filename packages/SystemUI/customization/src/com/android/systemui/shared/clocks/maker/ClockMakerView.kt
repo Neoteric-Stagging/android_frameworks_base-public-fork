@@ -6,6 +6,7 @@
 
 package com.android.systemui.shared.clocks.maker
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -30,6 +31,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.text.TextPaint
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import com.android.systemui.plugins.keyguard.data.model.AlarmData
 import com.android.systemui.plugins.keyguard.data.model.WeatherData
 import com.android.systemui.plugins.keyguard.ui.clocks.TimeFormatKind
@@ -63,13 +65,14 @@ class ClockMakerView(
             val clamped = value.clamped()
             if (field == clamped) return
             val oldDateFmt = field.dateFormat
-            val oldSeconds = field.showSeconds
+            val oldSeconds = field.showSeconds || field.blinkColon
             val oldTilt = field.tiltParallax || (field.depthEnabled && field.depthParallax)
             val oldSubjectUri = field.depthSubjectUri
             field = clamped
             if (oldDateFmt != clamped.dateFormat) dateFormatter = null
             invalidateCaches()
-            if (oldSeconds != clamped.showSeconds) updateSecondsTicker()
+            val newSeconds = clamped.showSeconds || clamped.blinkColon
+            if (oldSeconds != newSeconds) updateSecondsTicker()
             val newTilt = clamped.tiltParallax || (clamped.depthEnabled && clamped.depthParallax)
             if (oldTilt != newTilt) updateTiltListener()
             if (oldSubjectUri != clamped.depthSubjectUri) loadDepthSubjectIfNeeded()
@@ -187,6 +190,33 @@ class ClockMakerView(
     private var isDepthPass = false
     private var depthLayerColor = Color.DKGRAY
 
+    // Lunaris-style Dynamic Clock state (smoothly scales/shifts when notifications appear).
+    private var hasNotifications: Boolean = false
+    private var notificationFraction: Float = 0f
+    private var dynamicAnimator: ValueAnimator? = null
+
+    fun setHasNotifications(present: Boolean, animate: Boolean = true) {
+        if (hasNotifications == present) return
+        hasNotifications = present
+        val target = if (present) 1f else 0f
+        dynamicAnimator?.cancel()
+        if (!animate || !isAttachedToWindow) {
+            notificationFraction = target
+            invalidate()
+            return
+        }
+        dynamicAnimator =
+            ValueAnimator.ofFloat(notificationFraction, target).apply {
+                duration = 280L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener { anim ->
+                    notificationFraction = anim.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+    }
+
     private val typefaceCache = HashMap<String, Typeface>(6)
     private var cachedGradient: LinearGradient? = null
     private var gradKeyW = -1f
@@ -198,11 +228,12 @@ class ClockMakerView(
     private var measuredContentWidth = 0f
     private var measuredContentHeight = 0f
 
-    // Seconds ticker — active only when attached, visible, non-dozing, and showSeconds == true.
+    // Seconds / blinking colon ticker — active only when attached, non-dozing, and needed.
     private val secondTickRunnable =
         object : Runnable {
             override fun run() {
-                if (!isAttachedToWindow || !config.showSeconds || dozeFraction > 0.5f) return
+                val needsTick = config.showSeconds || (config.showColon && config.blinkColon)
+                if (!isAttachedToWindow || !needsTick || dozeFraction > 0.5f) return
                 refreshTimeInternal(notifyLayout = false)
                 invalidate()
                 val delayMs = 1000L - (System.currentTimeMillis() % 1000L)
@@ -251,6 +282,8 @@ class ClockMakerView(
     override fun onDetachedFromWindow() {
         removeCallbacks(secondTickRunnable)
         unregisterTiltListener()
+        dynamicAnimator?.cancel()
+        dynamicAnimator = null
         super.onDetachedFromWindow()
     }
 
@@ -298,7 +331,8 @@ class ClockMakerView(
 
     private fun updateSecondsTicker() {
         removeCallbacks(secondTickRunnable)
-        if (isAttachedToWindow && config.showSeconds && dozeFraction <= 0.5f) {
+        val needsTick = config.showSeconds || (config.showColon && config.blinkColon)
+        if (isAttachedToWindow && needsTick && dozeFraction <= 0.5f) {
             post(secondTickRunnable)
         }
     }
@@ -371,11 +405,12 @@ class ClockMakerView(
             } else {
                 ""
             }
+        val colon = if (config.showColon) ":" else " "
         fullTimeText =
             if (config.showSeconds && dozeFraction <= 0.5f) {
-                "$hourText:$minuteText:$secondText"
+                "$hourText$colon$minuteText$colon$secondText"
             } else {
-                "$hourText:$minuteText"
+                "$hourText$colon$minuteText"
             }
 
         val formatter =
@@ -386,7 +421,7 @@ class ClockMakerView(
                 }
         formatter.timeZone = timeZone
         dateText = formatter.format(calendar.time)
-        if (config.dateFormat == ClockMakerDateFormat.DAY_DATE) {
+        if (config.dateFormat == ClockMakerDateFormat.DAY_DATE || config.uppercaseDate) {
             dateText = dateText.uppercase(locale)
         }
         contentDescription = "$fullTimeText $dateText"
@@ -489,7 +524,16 @@ class ClockMakerView(
         if ((config.showAlarm || config.showQuickLook) && alarmText.isNotBlank()) {
             parts.add(alarmText)
         }
-        return parts.joinToString("  •  ")
+        val label = config.customLabel
+        val base = parts.joinToString(config.dateSeparator.value)
+        if (isLargeClock && !label.isNullOrBlank() && config.labelPosition != ClockMakerLabelPosition.NONE) {
+            return when {
+                base.isBlank() -> label
+                config.labelPosition == ClockMakerLabelPosition.TOP -> "$label${config.dateSeparator.value}$base"
+                else -> "$base${config.dateSeparator.value}$label"
+            }
+        }
+        return base
     }
 
     private fun configurePaints() {
@@ -511,7 +555,8 @@ class ClockMakerView(
             typeface = tf
             textSize = timeSize
             letterSpacing = baseLetterSpacing
-            fontFeatureSettings = "tnum"
+            textSkewX = config.skewX
+            fontFeatureSettings = if (config.useTabularDigits) "tnum" else "pnum"
             try {
                 fontVariationSettings = fVar
             } catch (_: Exception) {}
@@ -527,7 +572,10 @@ class ClockMakerView(
                     Paint.Style.FILL
                 }
             shader = null
-            if (config.showShadow && !isDozing) {
+            if (config.showGlow && !isDozing) {
+                val gc = config.glowColor ?: primaryColor
+                setShadowLayer(dp(config.glowRadiusDp), 0f, 0f, gc)
+            } else if (config.showShadow && !isDozing) {
                 setShadowLayer(
                     dp(config.shadowRadiusDp),
                     0f,
@@ -640,7 +688,8 @@ class ClockMakerView(
             }
         val pad =
             dp(10f) +
-                (if (config.showShadow) dp(config.shadowRadiusDp) else 0f) +
+                (if (config.showGlow) dp(config.glowRadiusDp) else if (config.showShadow) dp(config.shadowRadiusDp) else 0f) +
+                (if (config.frameStyle != ClockMakerFrameStyle.NONE && isLargeClock) dp(config.framePaddingDp) else 0f) +
                 (if (
                     config.fillMode == ClockMakerFillMode.OUTLINE ||
                         config.fillMode == ClockMakerFillMode.FILL_AND_OUTLINE ||
@@ -761,6 +810,9 @@ class ClockMakerView(
         val shiftX = if (isLargeClock) config.offsetX * resources.displayMetrics.widthPixels * 0.45f else 0f
         val shiftY = if (isLargeClock) config.offsetY * resources.displayMetrics.heightPixels * 0.45f else 0f
         val isDozing = dozeFraction > 0.5f
+        val dynFrac = if (isLargeClock && config.dynamicClock && !isDozing) notificationFraction else 0f
+        val dynScale = lerp(1f, config.dynamicClockScale, dynFrac)
+        val dynShiftY = -height * 0.22f * dynFrac
         val clockTiltScale = if (config.depthEnabled && config.depthParallax) 0.55f + config.depthStrength * 0.45f else 1f
 
         // 1. Optional 3D extruded depth layers behind the clock digits.
@@ -788,8 +840,9 @@ class ClockMakerView(
                 try {
                     canvas.translate(
                         shiftX + tiltX * clockTiltScale + layer * stepPx * 0.65f,
-                        shiftY + tiltY * clockTiltScale + layer * stepPx,
+                        shiftY + dynShiftY + tiltY * clockTiltScale + layer * stepPx,
                     )
+                    canvas.scale(dynScale, dynScale, cx, cy)
                     canvas.rotate(config.rotation, cx, cy)
                     canvas.scale(config.stretchX, config.stretchY, cx, cy)
                     when (layout) {
@@ -815,12 +868,16 @@ class ClockMakerView(
             secondaryPaint.shader = savedSecondaryShader
         }
 
-        // 2. Main clock layer.
+        // 2. Main clock layer (plus optional frame decoration).
         val savedCanvas = canvas.save()
         try {
-            // Apply drag position, 3D tilt parallax, global rotation, and One UI glyph stretching.
-            canvas.translate(shiftX + tiltX * clockTiltScale, shiftY + tiltY * clockTiltScale)
+            // Apply drag position, dynamic clock shift/scale, 3D tilt parallax, rotation, and stretch.
+            canvas.translate(shiftX + tiltX * clockTiltScale, shiftY + dynShiftY + tiltY * clockTiltScale)
+            canvas.scale(dynScale, dynScale, cx, cy)
             canvas.rotate(config.rotation, cx, cy)
+            if (isLargeClock && !isDozing && config.frameStyle != ClockMakerFrameStyle.NONE) {
+                drawFrame(canvas, primaryColor, secondaryColor)
+            }
             if (layout != ClockMakerLayout.ANALOG) {
                 canvas.scale(config.stretchX, config.stretchY, cx, cy)
             }
@@ -1247,8 +1304,13 @@ class ClockMakerView(
             var cursor = x
             drawDigitRun(canvas, hourText, cursor, baseline, primaryPaint, 0, config.hourStyle)
             cursor += primaryPaint.measureText(hourText)
-            canvas.drawText(":", cursor, baseline, primaryPaint)
-            cursor += primaryPaint.measureText(":")
+            val showColonNow =
+                config.showColon && (!config.blinkColon || (secondVal % 2 == 0))
+            val colonStr = if (config.showColon) ":" else " "
+            if (showColonNow) {
+                canvas.drawText(colonStr, cursor, baseline, primaryPaint)
+            }
+            cursor += primaryPaint.measureText(colonStr)
             drawDigitRun(
                 canvas,
                 minuteText,
@@ -1260,10 +1322,74 @@ class ClockMakerView(
             )
             if (config.showSeconds && dozeFraction <= 0.5f) {
                 cursor += primaryPaint.measureText(minuteText)
-                canvas.drawText(":$secondText", cursor, baseline, metaPaint)
+                canvas.drawText("$colonStr$secondText", cursor, baseline, metaPaint)
             }
         } else {
             drawStyledText(canvas, fullTimeText, x, baseline, primaryPaint, null)
+        }
+    }
+
+    private fun drawFrame(canvas: Canvas, primaryColor: Int, secondaryColor: Int) {
+        val inset = dp(4f)
+        val r = dp(config.frameCornerRadiusDp)
+        val frameCol = config.frameColor ?: secondaryColor
+        val alphaInt = (255f * config.opacity).roundToInt().coerceIn(0, 255)
+        pillRect.set(inset, inset, width - inset, height - inset)
+        when (config.frameStyle) {
+            ClockMakerFrameStyle.NONE -> {}
+            ClockMakerFrameStyle.OUTLINE -> {
+                shapePaint.style = Paint.Style.STROKE
+                shapePaint.strokeWidth = dp(2f)
+                shapePaint.color = frameCol
+                shapePaint.alpha = (alphaInt * 0.85f).roundToInt()
+                canvas.drawRoundRect(pillRect, r, r, shapePaint)
+            }
+            ClockMakerFrameStyle.FROSTED -> {
+                shapePaint.style = Paint.Style.FILL
+                shapePaint.color = Color.argb((255 * config.pillAlpha).roundToInt(), 0, 0, 0)
+                canvas.drawRoundRect(pillRect, r, r, shapePaint)
+                shapePaint.style = Paint.Style.STROKE
+                shapePaint.strokeWidth = dp(1.2f)
+                shapePaint.color = frameCol
+                shapePaint.alpha = (alphaInt * 0.45f).roundToInt()
+                canvas.drawRoundRect(pillRect, r, r, shapePaint)
+            }
+            ClockMakerFrameStyle.UNDERLINE -> {
+                val y = height - inset - dp(2f)
+                shapePaint.style = Paint.Style.FILL
+                shapePaint.color = frameCol
+                shapePaint.alpha = alphaInt
+                canvas.drawRoundRect(
+                    width * 0.16f,
+                    y - dp(3f),
+                    width * 0.84f,
+                    y,
+                    dp(2f),
+                    dp(2f),
+                    shapePaint,
+                )
+            }
+            ClockMakerFrameStyle.CORNERS -> {
+                val len = min(width, height) * 0.18f
+                val sw = dp(2.5f)
+                shapePaint.style = Paint.Style.STROKE
+                shapePaint.strokeWidth = sw
+                shapePaint.strokeCap = Paint.Cap.ROUND
+                shapePaint.color = frameCol
+                shapePaint.alpha = alphaInt
+                // Top-left
+                canvas.drawLine(inset, inset, inset + len, inset, shapePaint)
+                canvas.drawLine(inset, inset, inset, inset + len, shapePaint)
+                // Top-right
+                canvas.drawLine(width - inset - len, inset, width - inset, inset, shapePaint)
+                canvas.drawLine(width - inset, inset, width - inset, inset + len, shapePaint)
+                // Bottom-left
+                canvas.drawLine(inset, height - inset, inset + len, height - inset, shapePaint)
+                canvas.drawLine(inset, height - inset - len, inset, height - inset, shapePaint)
+                // Bottom-right
+                canvas.drawLine(width - inset - len, height - inset, width - inset, height - inset, shapePaint)
+                canvas.drawLine(width - inset, height - inset - len, width - inset, height - inset, shapePaint)
+            }
         }
     }
 

@@ -33,6 +33,8 @@ import com.android.systemui.plugins.keyguard.ui.clocks.ClockController
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockId
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
+import com.android.systemui.shared.clocks.maker.CLOCK_MAKER_ID
+import com.android.systemui.shared.clocks.maker.ClockMakerController
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor
 import com.android.systemui.statusbar.notification.promoted.domain.interactor.AODPromotedNotificationInteractor
@@ -49,6 +51,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 private val TAG = KeyguardClockInteractor::class.simpleName
 
@@ -124,19 +127,35 @@ constructor(
         }
 
     val clockSize: StateFlow<ClockSize> =
-        selectedClockSize
-            .flatMapLatestConflated { selectedSize ->
-                if (selectedSize == ClockSizeSetting.SMALL) {
-                    flowOf(ClockSize.SMALL)
-                } else {
-                    dynamicClockSize
-                }
+        combine(
+                currentClockId,
+                selectedClockSize.flatMapLatestConflated { selectedSize ->
+                    if (selectedSize == ClockSizeSetting.SMALL) {
+                        flowOf(ClockSize.SMALL)
+                    } else {
+                        dynamicClockSize
+                    }
+                },
+            ) { clockId, resolvedSize ->
+                // Clock Maker replaces the separate small clock with a unified dynamic clock.
+                if (clockId == CLOCK_MAKER_ID) ClockSize.LARGE else resolvedSize
             }
             .stateIn(
                 scope = applicationScope,
                 started = SharingStarted.Eagerly,
                 initialValue = ClockSize.LARGE,
             )
+
+    init {
+        applicationScope.launch {
+            combine(currentClock, areAnyNotificationsPresent) { activeClock, hasNotifs ->
+                    activeClock to hasNotifs
+                }
+                .collect { (activeClock, hasNotifs) ->
+                    (activeClock as? ClockMakerController)?.setHasNotifications(hasNotifs)
+                }
+        }
+    }
 
     val clockShouldBeCentered: Flow<Boolean> =
         if (SceneContainerFlag.isEnabled) {

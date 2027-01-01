@@ -67,6 +67,43 @@ enum class ClockMakerDateFormat(val label: String, val skeleton: String) {
     }
 }
 
+enum class ClockMakerFrameStyle(val label: String) {
+    NONE("None"),
+    OUTLINE("Border"),
+    FROSTED("Glass"),
+    UNDERLINE("Underline"),
+    CORNERS("Brackets");
+
+    companion object {
+        fun fromName(value: String?): ClockMakerFrameStyle =
+            entries.firstOrNull { it.name == value } ?: NONE
+    }
+}
+
+enum class ClockMakerLabelPosition(val label: String) {
+    NONE("Hidden"),
+    TOP("Above"),
+    BOTTOM("Below");
+
+    companion object {
+        fun fromName(value: String?): ClockMakerLabelPosition =
+            entries.firstOrNull { it.name == value } ?: NONE
+    }
+}
+
+enum class ClockMakerSeparator(val label: String, val value: String) {
+    DOT("•", "  •  "),
+    PIPE("|", "  |  "),
+    SLASH("/", "  /  "),
+    DASH("—", "  —  "),
+    SPACE("Space", "   ");
+
+    companion object {
+        fun fromName(value: String?): ClockMakerSeparator =
+            entries.firstOrNull { it.name == value } ?: DOT
+    }
+}
+
 enum class ClockMakerColorMode(val label: String) {
     WALLPAPER("Wallpaper"),
     CUSTOM("Solid"),
@@ -220,6 +257,24 @@ data class ClockMakerConfig(
     val depth3dText: Boolean = false,
     val depth3dLayers: Int = 6,
     val depth3dColor: Int? = null,
+    val customLabel: String? = null,
+    val labelPosition: ClockMakerLabelPosition = ClockMakerLabelPosition.NONE,
+    val showColon: Boolean = true,
+    val blinkColon: Boolean = false,
+    val useTabularDigits: Boolean = true,
+    val uppercaseDate: Boolean = false,
+    val dateSeparator: ClockMakerSeparator = ClockMakerSeparator.DOT,
+    val skewX: Float = 0f,
+    val showGlow: Boolean = false,
+    val glowRadiusDp: Float = 14f,
+    val glowColor: Int? = null,
+    val frameStyle: ClockMakerFrameStyle = ClockMakerFrameStyle.NONE,
+    val frameCornerRadiusDp: Float = 24f,
+    val framePaddingDp: Float = 16f,
+    val frameColor: Int? = null,
+    val hideSmartspace: Boolean = true,
+    val dynamicClock: Boolean = true,
+    val dynamicClockScale: Float = 0.68f,
     val editMode: ClockMakerEditMode = ClockMakerEditMode.ALL,
     val hourStyle: ClockMakerElementStyle = ClockMakerElementStyle.DEFAULT,
     val minuteStyle: ClockMakerElementStyle = ClockMakerElementStyle.DEFAULT,
@@ -256,6 +311,12 @@ data class ClockMakerConfig(
             depthOffsetY = depthOffsetY.coerceIn(MIN_DEPTH_OFFSET_Y, MAX_DEPTH_OFFSET_Y),
             depthOpacity = depthOpacity.coerceIn(MIN_DEPTH_OPACITY, 1f),
             depth3dLayers = depth3dLayers.coerceIn(MIN_DEPTH_3D_LAYERS, MAX_DEPTH_3D_LAYERS),
+            customLabel = customLabel?.trim()?.take(40)?.takeIf { it.isNotEmpty() },
+            skewX = skewX.coerceIn(MIN_SKEW_X, MAX_SKEW_X),
+            glowRadiusDp = glowRadiusDp.coerceIn(MIN_GLOW_RADIUS_DP, MAX_GLOW_RADIUS_DP),
+            frameCornerRadiusDp = frameCornerRadiusDp.coerceIn(0f, MAX_FRAME_RADIUS_DP),
+            framePaddingDp = framePaddingDp.coerceIn(MIN_FRAME_PADDING_DP, MAX_FRAME_PADDING_DP),
+            dynamicClockScale = dynamicClockScale.coerceIn(MIN_DYNAMIC_SCALE, MAX_DYNAMIC_SCALE),
             hourStyle = hourStyle.clamped(),
             minuteStyle = minuteStyle.clamped(),
             digitStyles = paddedDigits,
@@ -321,6 +382,24 @@ data class ClockMakerConfig(
             put(KEY_DEPTH_3D_TEXT, c.depth3dText)
             put(KEY_DEPTH_3D_LAYERS, c.depth3dLayers)
             if (c.depth3dColor != null) put(KEY_DEPTH_3D_COLOR, c.depth3dColor)
+            if (c.customLabel != null) put(KEY_CUSTOM_LABEL, c.customLabel)
+            put(KEY_LABEL_POSITION, c.labelPosition.name)
+            put(KEY_SHOW_COLON, c.showColon)
+            put(KEY_BLINK_COLON, c.blinkColon)
+            put(KEY_TABULAR_DIGITS, c.useTabularDigits)
+            put(KEY_UPPERCASE_DATE, c.uppercaseDate)
+            put(KEY_DATE_SEPARATOR, c.dateSeparator.name)
+            put(KEY_SKEW_X, c.skewX.toDouble())
+            put(KEY_SHOW_GLOW, c.showGlow)
+            put(KEY_GLOW_RADIUS_DP, c.glowRadiusDp.toDouble())
+            if (c.glowColor != null) put(KEY_GLOW_COLOR, c.glowColor)
+            put(KEY_FRAME_STYLE, c.frameStyle.name)
+            put(KEY_FRAME_RADIUS_DP, c.frameCornerRadiusDp.toDouble())
+            put(KEY_FRAME_PADDING_DP, c.framePaddingDp.toDouble())
+            if (c.frameColor != null) put(KEY_FRAME_COLOR, c.frameColor)
+            put(KEY_HIDE_SMARTSPACE, c.hideSmartspace)
+            put(KEY_DYNAMIC_CLOCK, c.dynamicClock)
+            put(KEY_DYNAMIC_CLOCK_SCALE, c.dynamicClockScale.toDouble())
             put(KEY_EDIT_MODE, c.editMode.name)
             if (!c.hourStyle.isDefault) put(KEY_HOUR_STYLE, c.hourStyle.toJson())
             if (!c.minuteStyle.isDefault) put(KEY_MINUTE_STYLE, c.minuteStyle.toJson())
@@ -381,6 +460,16 @@ data class ClockMakerConfig(
         const val MIN_DEPTH_3D_LAYERS = 2
         const val MAX_DEPTH_3D_LAYERS = 12
 
+        const val MIN_SKEW_X = -0.35f
+        const val MAX_SKEW_X = 0.35f
+        const val MIN_GLOW_RADIUS_DP = 4f
+        const val MAX_GLOW_RADIUS_DP = 28f
+        const val MAX_FRAME_RADIUS_DP = 40f
+        const val MIN_FRAME_PADDING_DP = 8f
+        const val MAX_FRAME_PADDING_DP = 32f
+        const val MIN_DYNAMIC_SCALE = 0.45f
+        const val MAX_DYNAMIC_SCALE = 0.90f
+
         const val DEFAULT_PRIMARY_COLOR = Color.WHITE
         val DEFAULT_SECONDARY_COLOR = Color.parseColor("#8AB4F8")
         val DEFAULT_SHADOW_COLOR = Color.argb(128, 0, 0, 0)
@@ -438,6 +527,24 @@ data class ClockMakerConfig(
         private const val KEY_DEPTH_3D_TEXT = "depth3d"
         private const val KEY_DEPTH_3D_LAYERS = "depth3dN"
         private const val KEY_DEPTH_3D_COLOR = "depth3dCol"
+        private const val KEY_CUSTOM_LABEL = "label"
+        private const val KEY_LABEL_POSITION = "labelPos"
+        private const val KEY_SHOW_COLON = "colon"
+        private const val KEY_BLINK_COLON = "blinkColon"
+        private const val KEY_TABULAR_DIGITS = "tabular"
+        private const val KEY_UPPERCASE_DATE = "upperDate"
+        private const val KEY_DATE_SEPARATOR = "dateSep"
+        private const val KEY_SKEW_X = "skewX"
+        private const val KEY_SHOW_GLOW = "glow"
+        private const val KEY_GLOW_RADIUS_DP = "glowRadius"
+        private const val KEY_GLOW_COLOR = "glowCol"
+        private const val KEY_FRAME_STYLE = "frame"
+        private const val KEY_FRAME_RADIUS_DP = "frameR"
+        private const val KEY_FRAME_PADDING_DP = "framePad"
+        private const val KEY_FRAME_COLOR = "frameCol"
+        private const val KEY_HIDE_SMARTSPACE = "hideSs"
+        private const val KEY_DYNAMIC_CLOCK = "dynClock"
+        private const val KEY_DYNAMIC_CLOCK_SCALE = "dynScale"
         private const val KEY_EDIT_MODE = "editMode"
         private const val KEY_HOUR_STYLE = "hourStyle"
         private const val KEY_MINUTE_STYLE = "minStyle"
@@ -548,6 +655,42 @@ data class ClockMakerConfig(
                         if (json.has(KEY_DEPTH_3D_COLOR) && !json.isNull(KEY_DEPTH_3D_COLOR))
                             json.optInt(KEY_DEPTH_3D_COLOR)
                         else null,
+                    customLabel =
+                        json.optString(KEY_CUSTOM_LABEL, "").takeIf { it.isNotBlank() },
+                    labelPosition =
+                        ClockMakerLabelPosition.fromName(json.optString(KEY_LABEL_POSITION, null)),
+                    showColon = json.optBoolean(KEY_SHOW_COLON, DEFAULT.showColon),
+                    blinkColon = json.optBoolean(KEY_BLINK_COLON, DEFAULT.blinkColon),
+                    useTabularDigits = json.optBoolean(KEY_TABULAR_DIGITS, DEFAULT.useTabularDigits),
+                    uppercaseDate = json.optBoolean(KEY_UPPERCASE_DATE, DEFAULT.uppercaseDate),
+                    dateSeparator =
+                        ClockMakerSeparator.fromName(json.optString(KEY_DATE_SEPARATOR, null)),
+                    skewX = json.optDouble(KEY_SKEW_X, DEFAULT.skewX.toDouble()).toFloat(),
+                    showGlow = json.optBoolean(KEY_SHOW_GLOW, DEFAULT.showGlow),
+                    glowRadiusDp =
+                        json.optDouble(KEY_GLOW_RADIUS_DP, DEFAULT.glowRadiusDp.toDouble())
+                            .toFloat(),
+                    glowColor =
+                        if (json.has(KEY_GLOW_COLOR) && !json.isNull(KEY_GLOW_COLOR))
+                            json.optInt(KEY_GLOW_COLOR)
+                        else null,
+                    frameStyle =
+                        ClockMakerFrameStyle.fromName(json.optString(KEY_FRAME_STYLE, null)),
+                    frameCornerRadiusDp =
+                        json.optDouble(KEY_FRAME_RADIUS_DP, DEFAULT.frameCornerRadiusDp.toDouble())
+                            .toFloat(),
+                    framePaddingDp =
+                        json.optDouble(KEY_FRAME_PADDING_DP, DEFAULT.framePaddingDp.toDouble())
+                            .toFloat(),
+                    frameColor =
+                        if (json.has(KEY_FRAME_COLOR) && !json.isNull(KEY_FRAME_COLOR))
+                            json.optInt(KEY_FRAME_COLOR)
+                        else null,
+                    hideSmartspace = json.optBoolean(KEY_HIDE_SMARTSPACE, DEFAULT.hideSmartspace),
+                    dynamicClock = json.optBoolean(KEY_DYNAMIC_CLOCK, DEFAULT.dynamicClock),
+                    dynamicClockScale =
+                        json.optDouble(KEY_DYNAMIC_CLOCK_SCALE, DEFAULT.dynamicClockScale.toDouble())
+                            .toFloat(),
                     editMode = ClockMakerEditMode.fromName(json.optString(KEY_EDIT_MODE, null)),
                     hourStyle = ClockMakerElementStyle.fromJson(json.optJSONObject(KEY_HOUR_STYLE)),
                     minuteStyle =

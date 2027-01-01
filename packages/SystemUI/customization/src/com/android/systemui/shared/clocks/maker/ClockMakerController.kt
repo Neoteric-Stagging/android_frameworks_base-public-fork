@@ -93,6 +93,10 @@ class ClockMakerController(
         largeClock.view.config = currentConfig
     }
 
+    fun setHasNotifications(present: Boolean, animate: Boolean = true) {
+        largeClock.view.setHasNotifications(present, animate)
+    }
+
     override fun initialize(isDarkTheme: Boolean, dozeFraction: Float, foldFraction: Float) {
         smallClock.initialize(isDarkTheme, dozeFraction)
         largeClock.initialize(isDarkTheme, dozeFraction)
@@ -123,7 +127,8 @@ class ClockMakerController(
             get() {
                 val cfg = view.config
                 val showsOwnInfo =
-                    cfg.datePosition != ClockMakerDatePosition.NONE ||
+                    cfg.hideSmartspace ||
+                        cfg.datePosition != ClockMakerDatePosition.NONE ||
                         cfg.showWeather ||
                         cfg.showQuickLook
                 return ClockFaceConfig(hasCustomWeatherDataDisplay = isLargeClock && showsOwnInfo)
