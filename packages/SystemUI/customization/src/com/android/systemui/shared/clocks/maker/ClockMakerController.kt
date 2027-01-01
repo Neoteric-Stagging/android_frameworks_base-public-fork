@@ -105,7 +105,7 @@ class ClockMakerController(
 
     class ClockMakerFaceController(
         private val context: Context,
-        isLargeClock: Boolean,
+        private val isLargeClock: Boolean,
         settings: ClockSettings,
         initialConfig: ClockMakerConfig,
     ) : ClockFaceController {
@@ -119,7 +119,15 @@ class ClockMakerController(
 
         override val layout = DefaultClockFaceLayout(view)
 
-        override val config = ClockFaceConfig()
+        override val config: ClockFaceConfig
+            get() {
+                val cfg = view.config
+                val showsOwnInfo =
+                    cfg.datePosition != ClockMakerDatePosition.NONE ||
+                        cfg.showWeather ||
+                        cfg.showQuickLook
+                return ClockFaceConfig(hasCustomWeatherDataDisplay = isLargeClock && showsOwnInfo)
+            }
 
         override var theme = ThemeConfig(isDarkTheme = true, seedColor = settings.seedColor)
 
