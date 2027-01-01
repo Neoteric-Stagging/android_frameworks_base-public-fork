@@ -7,12 +7,8 @@ package com.android.systemui.neoteric.nowbar.ui
 
 import android.graphics.Rect
 import android.view.HapticFeedbackConstants
-import android.view.View
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -22,14 +18,14 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -42,19 +38,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -70,13 +62,18 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.internal.graphics.ColorUtils
+import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
+import com.android.systemui.neoteric.nowbar.data.NowBarFootprint
 import com.android.systemui.neoteric.nowbar.domain.NowBarContent
 import com.android.systemui.neoteric.nowbar.shared.NowBarActivity
 import com.android.systemui.neoteric.nowbar.shared.resolveSelection
 import com.android.systemui.res.R
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 
@@ -92,7 +89,7 @@ interface NowBarHost {
     fun setTouchBounds(bounds: Rect)
 
     /** Called with the extent of the resting capsule. */
-    fun onRestingBoundsChanged(left: Int, right: Int)
+    fun onRestingBoundsChanged(footprint: NowBarFootprint?)
 
     /** The exit animation finished and nothing is on screen anymore. */
     fun onGone()
@@ -108,6 +105,7 @@ fun NowBar(
     metrics: NowBarMetrics,
     isBlurSupported: Boolean,
     host: NowBarHost,
+    sliderHapticsFactory: SliderHapticsViewModel.Factory,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -144,11 +142,19 @@ fun NowBar(
 
     if (activity == null) return
 
+    // A new song introduces itself.
+    var isIntroducing by remember { mutableStateOf(false) }
+    LaunchedEffect(activity.key, activity.title) {
+        isIntroducing = false
+        if (activity.media?.isPlaying != true || motion.isExpanded) return@LaunchedEffect
+        delay(INTRODUCTION_DELAY_MS)
+        isIntroducing = true
+        delay(INTRODUCTION_MS)
+        isIntroducing = false
+    }
+    LaunchedEffect(isIntroducing) { motion.setSwollen(isIntroducing) }
+
     val colors = rememberColors(activity)
-    val playback =
-        rememberPlayback(activity, motion.isExpanded, motion.restingWidth, host.bgDispatcher)
-    val level = activity.level ?: playback?.fraction
-    LaunchedEffect(level) { motion.setLevel(level) }
 
     val currentActivity by rememberUpdatedState(activity)
     val listener by
@@ -167,14 +173,15 @@ fun NowBar(
                             view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                             switchTo(secondary, forward = true)
                         }
-                        motion.isExpanded -> openApp()
-                        else -> expandNow()
+                        !motion.isExpanded -> expandNow()
                     }
                 }
 
                 override fun onLongPress() {
-                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    openApp()
+                    if (!motion.isExpanded) {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        openApp()
+                    }
                 }
 
                 override fun onThresholdCrossed() {
@@ -217,22 +224,31 @@ fun NowBar(
             }
         )
 
-    Box(
-        modifier
-            .fillMaxSize()
-            .liquidGlass(motion, colors, view, isBlurSupported)
-            .nowBarGestures(motion) { listener }
-    ) {
+    Box(modifier.fillMaxSize().nowBarGestures(motion) { listener }) {
         // Only exists while needed, and leaves the composition once collapsed.
         val isExpandedNeeded by remember { derivedStateOf { motion.needsTallWindow } }
-        Box(Modifier.fillMaxSize().clipToCapsule(motion)) {
+        Box(Modifier.fillMaxSize().nowBarSurface(motion, colors, isBlurSupported)) {
             if (isExpandedNeeded) {
+                val playback = rememberPlayback(activity, host.bgDispatcher)
                 ActivitySwitcher(
                     activity,
                     isForward,
                     Modifier.placeInCapsule(motion, metrics.expandedWidth, isExact = true) {
-                        alpha = if (motion.expansion > 0.05f) 1f else 0f
+                        val reveal = motion.reveal
+                        alpha = reveal * motion.alpha
                         translationX = motion.slideOffset
+                        // Comes into focus while growing with the panel.
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                        val scale = lerp(0.84f, 1f, reveal)
+                        scaleX = scale
+                        scaleY = scale
+                        val blur = (1f - reveal) * 9.dp.toPx()
+                        renderEffect =
+                            if (blur > 0.5f && reveal > 0f) {
+                                BlurEffect(blur, blur, TileMode.Decal)
+                            } else {
+                                null
+                            }
                     },
                 ) { shown ->
                     val current = if (shown.key == currentActivity.key) currentActivity else shown
@@ -241,17 +257,33 @@ fun NowBar(
                         playback = playback.takeIf { shown.key == currentActivity.key },
                         position = activities.indexOfFirst { it.key == shown.key },
                         count = if (isGlance) 1 else activities.size,
-                        metrics = metrics,
                         motion = motion,
                         colors = colors,
-                        onAction = { if (current.media == null) motion.collapse() },
-                        modifier = Modifier.onSizeChanged { motion.setExpandedHeight(it.height) },
+                        sliderHapticsFactory = sliderHapticsFactory,
+                        onOpen = current.open?.let { launch ->
+                            {
+                                launch()
+                                motion.collapse()
+                                if (isGlance) host.tuck(current)
+                            }
+                        },
+                        onAction = { motion.collapse() },
+                        modifier =
+                            Modifier.onSizeChanged {
+                                if (shown.key == currentActivity.key) {
+                                    motion.setExpandedHeight(it.height)
+                                }
+                            },
+                        onSplit = {
+                            if (shown.key == currentActivity.key) motion.splitAt = it
+                        },
                     )
                 }
             }
             CompactLayer(
                 activity,
                 isGlance,
+                isIntroducing,
                 isForward,
                 metrics,
                 motion,
@@ -260,8 +292,23 @@ fun NowBar(
                 onTuck = { host.tuck(activity) }.takeIf { isGlance || activity.canBeTucked },
                 onNext = secondary?.let { next -> { switchTo(next, forward = true) } },
             )
+            NowBarEmblems(activity, motion, colors)
+            val isSwollen by remember { derivedStateOf { motion.isSwollen } }
+            if (isSwollen) {
+                NowBarSecondLine(
+                    activity.title,
+                    colors,
+                    Modifier.placeInCapsule(motion, metrics.maxCompactWidth, isExact = true) {
+                        val reveal = ((motion.swell - 0.35f) / 0.6f).coerceIn(0f, 1f)
+                        val dismissal = (motion.expansion * 5f).coerceIn(0f, 1f)
+                        alpha = reveal * (1f - dismissal) * motion.alpha
+                        translationY += metrics.rowHeight - (1f - reveal) * 8.dp.toPx()
+                        translationX = motion.slideOffset
+                    },
+                )
+            }
         }
-        if (secondary != null) BeadContent(secondary, metrics, motion, colors)
+        if (secondary != null) BeadContent(secondary, metrics, motion)
     }
 }
 
@@ -296,13 +343,20 @@ private fun NowBarEffects(
     LaunchedEffect(Unit) {
         snapshotFlow {
                 val metrics = motion.metrics
+                if (metrics.top >= metrics.statusBarHeight) return@snapshotFlow null
                 val half = motion.restingWidth / 2f
                 val bead = if (motion.isBeadVisible) metrics.rowHeight + metrics.beadGap else 0f
                 val left = metrics.centerX - half - if (metrics.isRtl) bead else 0f
                 val right = metrics.centerX + half + if (metrics.isRtl) 0f else bead
-                left.toInt() to right.toInt()
+                NowBarFootprint(
+                    left.toInt(),
+                    right.toInt(),
+                    // A narrow panel leaves most of the status bar in view.
+                    isCoveringStatusBar =
+                        motion.isExpanded && metrics.expandedWidth > metrics.windowWidth * 0.8f,
+                )
             }
-            .collect { (left, right) -> host.onRestingBoundsChanged(left, right) }
+            .collect(host::onRestingBoundsChanged)
     }
 }
 
@@ -310,6 +364,7 @@ private fun NowBarEffects(
 private fun CompactLayer(
     activity: NowBarActivity,
     isGlance: Boolean,
+    isIntroducing: Boolean,
     isForward: Boolean,
     metrics: NowBarMetrics,
     motion: NowBarMotion,
@@ -337,11 +392,10 @@ private fun CompactLayer(
     ActivitySwitcher(
         activity,
         isForward,
-        Modifier.placeInCapsule(motion, metrics.maxCompactWidth, isExact = false) {
+        Modifier.placeInCapsule(motion, metrics.maxTitledWidth, isExact = false) {
                 val progress = (motion.expansion * 3.2f).coerceIn(0f, 1f)
                 alpha = (1f - progress) * motion.alpha
                 translationX = motion.slideOffset
-                melt(progress)
             }
             .semantics(mergeDescendants = true) {
                 contentDescription = description
@@ -361,6 +415,7 @@ private fun CompactLayer(
         NowBarCompact(
             activity = if (shown.key == activity.key) activity else shown,
             isGlance = isGlance && shown.key == activity.key,
+            isIntroducing = isIntroducing && shown.key == activity.key,
             metrics = metrics,
             motion = motion,
             colors = colors,
@@ -378,7 +433,6 @@ private fun BeadContent(
     activity: NowBarActivity,
     metrics: NowBarMetrics,
     motion: NowBarMotion,
-    colors: NowBarColors,
 ) {
     val size = with(LocalDensity.current) { metrics.rowHeight.toDp() }
     Box(
@@ -388,12 +442,22 @@ private fun BeadContent(
                 val presence = motion.beadPresence
                 translationX = motion.beadCenterX() - metrics.rowHeight / 2f
                 translationY = metrics.top
-                alpha = ((presence - 0.4f) / 0.6f).coerceIn(0f, 1f)
+                alpha = ((presence - 0.4f) / 0.6f).coerceIn(0f, 1f) * motion.alpha
                 scaleX = presence
                 scaleY = presence
             },
     ) {
-        Glyph(activity, tint = colors.ink, size = 15.dp)
+        val art = activity.media?.artwork
+        if (art != null) {
+            Image(
+                art,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp).clip(CircleShape),
+                filterQuality = FilterQuality.High,
+            )
+        } else {
+            Glyph(activity, tint = rememberColors(activity).accent, size = 17.dp)
+        }
     }
 }
 
@@ -425,23 +489,8 @@ private fun ActivitySwitcher(
         modifier = modifier,
         label = "NowBarActivity",
     ) { shown ->
-        Box(meltOnTransition()) { content(shown) }
+        content(shown)
     }
-}
-
-/** Blurs content while it enters or leaves, so that it seems to form out of the glass. */
-@Composable
-private fun AnimatedVisibilityScope.meltOnTransition(): Modifier {
-    val amount =
-        transition.animateFloat({ spring(1f, 420f) }, label = "melt") { state ->
-            if (state == EnterExitState.Visible) 0f else 1f
-        }
-    return Modifier.graphicsLayer { melt(amount.value) }
-}
-
-private fun GraphicsLayerScope.melt(amount: Float) {
-    val radius = amount * 9.dp.toPx()
-    renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Decal) else null
 }
 
 /**
@@ -461,90 +510,46 @@ private fun Modifier.placeInCapsule(
         placeable.placeWithLayer(
             (metrics.centerX - placeable.width / 2f).toInt(),
             metrics.top.toInt(),
-            layerBlock = layer,
-        )
-    }
-}
-
-private fun Modifier.clipToCapsule(motion: NowBarMotion) = drawWithCache {
-    val path = Path()
-    onDrawWithContent {
-        val halfWidth = motion.width / 2f
-        val center = motion.centerX
-        path.rewind()
-        path.addRoundRect(
-            RoundRect(
-                center - halfWidth,
-                motion.top,
-                center + halfWidth,
-                motion.top + motion.height,
-                CornerRadius(motion.radius),
-            )
-        )
-        clipPath(path) { this@onDrawWithContent.drawContent() }
-    }
-}
-
-@Composable
-private fun Modifier.liquidGlass(
-    motion: NowBarMotion,
-    colors: NowBarColors,
-    view: View,
-    isBlurSupported: Boolean,
-): Modifier {
-    val density = LocalDensity.current
-    val glass = remember(density) { LiquidGlass(density.density) }
-    val frame = remember { LiquidGlass.Frame() }
-    var hasBlur by remember { mutableStateOf(false) }
-    DisposableEffect(glass, isBlurSupported) {
-        if (isBlurSupported) {
-            glass.attachBlur(view, with(density) { 22.dp.roundToPx() })
-            hasBlur = true
+        ) {
+            translationY = motion.top - metrics.top.toInt()
+            layer()
         }
-        onDispose {
-            glass.detachBlur()
-            hasBlur = false
-        }
-    }
-    val opacity =
-        when {
-            !hasBlur -> 0.96f
-            isSystemInDarkTheme() -> 0.58f
-            else -> 0.68f
-        }
-    val tint = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = opacity)
-    return drawBehind {
-        glass.setColors(tint.toArgb(), colors.accent.toArgb())
-        motion.fill(frame)
-        glass.draw(drawContext.canvas.nativeCanvas, frame)
     }
 }
 
 @Composable
 private fun rememberColors(activity: NowBarActivity): NowBarColors {
     val scheme = MaterialTheme.colorScheme
-    return remember(activity.accent, scheme) {
-        val surface = scheme.surfaceContainer.toArgb()
-        // Apps choose colors for their own background, which may not work on ours.
-        val accent =
-            activity.accent?.let { Color(legibleOn(surface, it, isDark = surface.isDark())) }
-                ?: scheme.primary
-        NowBarColors(ink = scheme.onSurface, accent = accent, onAccent = accent.contrastingInk())
+    val effects = LocalAndroidColorScheme.current
+    return remember(activity.accent, scheme, effects) {
+        val base = effects.surfaceEffect0Fallback
+        NowBarColors(
+            ink = scheme.onSurface,
+            quietInk = scheme.onSurfaceVariant,
+            accent =
+                activity.accent?.let { Color(legible(it, scheme.onSurface.toArgb(), base.toArgb())) }
+                    ?: scheme.primary,
+            primary = scheme.primary,
+            onPrimary = scheme.onPrimary,
+            error = scheme.error,
+            onError = scheme.onError,
+            wash = effects.surfaceEffect2,
+            surface = effects.surfaceEffect0,
+            opaqueSurface = base,
+        )
     }
 }
 
-private fun Int.isDark() = ColorUtils.calculateLuminance(this) < 0.5
+/** Lets a changing title and cover settle first. */
+private const val INTRODUCTION_DELAY_MS = 350L
+private const val INTRODUCTION_MS = 4_200L
 
-/** Moves [color] towards white or black until it has enough contrast with [surface]. */
-private fun legibleOn(surface: Int, color: Int, isDark: Boolean): Int {
-    val target = if (isDark) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+/** Moves [color] towards [ink] until it can be told apart from [background]. */
+private fun legible(color: Int, ink: Int, background: Int): Int {
     var result = color
-    var ratio = 0f
-    while (ColorUtils.calculateContrast(result, surface) < MIN_CONTRAST && ratio < 1f) {
-        ratio += 0.1f
-        result = ColorUtils.blendARGB(color, target, ratio)
+    for (step in 1..10) {
+        if (ColorUtils.calculateContrast(result, background) >= 3.0) break
+        result = ColorUtils.blendARGB(color, ink, step / 10f)
     }
     return result
 }
-
-private const val MIN_CONTRAST = 4.0

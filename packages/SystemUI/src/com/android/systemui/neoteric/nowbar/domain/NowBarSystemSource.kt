@@ -15,9 +15,13 @@ import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.flashlight.domain.interactor.FlashlightInteractor
+import com.android.systemui.flashlight.flags.FlashlightStrength
+import com.android.systemui.flashlight.shared.model.FlashlightModel
 import com.android.systemui.neoteric.nowbar.shared.NowBarAction
 import com.android.systemui.neoteric.nowbar.shared.NowBarActivity
 import com.android.systemui.neoteric.nowbar.shared.NowBarActivity.Rank
+import com.android.systemui.neoteric.nowbar.shared.NowBarTorchStrength
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel.Content
 import com.android.systemui.statusbar.policy.BatteryController
@@ -25,6 +29,7 @@ import com.android.systemui.statusbar.policy.BluetoothController
 import com.android.systemui.statusbar.policy.FlashlightController
 import com.android.systemui.util.RingerModeTracker
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
+import dagger.Lazy
 import java.text.NumberFormat
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
@@ -47,9 +52,24 @@ constructor(
     private val batteryController: BatteryController,
     private val bluetoothController: BluetoothController,
     private val flashlightController: FlashlightController,
+    private val flashlightInteractor: Lazy<FlashlightInteractor>,
     private val ringerModeTracker: RingerModeTracker,
 ) {
-    val flashlight: Flow<NowBarActivity?> =
+    val flashlight: Flow<NowBarActivity?>
+        get() =
+            if (FlashlightStrength.isEnabled) {
+                flashlightInteractor.get().state.map { state ->
+                    if (state is FlashlightModel.Available && state.enabled) {
+                        flashlightActivity(state as? FlashlightModel.Available.Level)
+                    } else {
+                        null
+                    }
+                }
+            } else {
+                legacyFlashlight
+            }
+
+    private val legacyFlashlight: Flow<NowBarActivity?> =
         conflatedCallbackFlow {
                 val listener =
                     object : FlashlightController.FlashlightListener {
@@ -62,7 +82,7 @@ constructor(
                         }
 
                         override fun onFlashlightAvailabilityChanged(available: Boolean) {
-                            if (!available) trySend(false)
+                            trySend(available && flashlightController.isEnabled)
                         }
                     }
                 flashlightController.addCallback(listener)
@@ -155,7 +175,7 @@ constructor(
 
     val glances: Flow<NowBarActivity> = merge(charging, ringer, bluetooth)
 
-    private fun flashlightActivity(): NowBarActivity {
+    private fun flashlightActivity(level: FlashlightModel.Available.Level? = null): NowBarActivity {
         val label = context.getString(R.string.quick_settings_flashlight_label)
         return NowBarActivity(
             key = "flashlight",
@@ -164,10 +184,28 @@ constructor(
             source = label,
             title = label,
             accent = context.getColor(R.color.now_bar_flashlight),
+            torchStrength =
+                level?.let {
+                    val interactor = flashlightInteractor.get()
+                    it.toNowBarStrength(
+                        preview = { target -> if (target > 0) interactor.setTemporaryLevel(target) },
+                        commit = { target ->
+                            if (target == 0) {
+                                interactor.setEnabled(false)
+                            } else {
+                                interactor.setLevel(target)
+                            }
+                        },
+                    )
+                },
             actions =
                 listOf(
                     NowBarAction(context.getString(R.string.now_bar_turn_off)) {
-                        flashlightController.setFlashlight(false)
+                        if (FlashlightStrength.isEnabled) {
+                            flashlightInteractor.get().setEnabled(false)
+                        } else {
+                            flashlightController.setFlashlight(false)
+                        }
                     }
                 ),
         )
@@ -209,3 +247,13 @@ constructor(
     private fun percent(value: Int): String =
         NumberFormat.getPercentInstance().format(value / 100.0)
 }
+
+internal fun FlashlightModel.Available.Level.toNowBarStrength(
+    preview: (Int) -> Unit,
+    commit: (Int) -> Unit,
+): NowBarTorchStrength? =
+    if (enabled && max > 1) {
+        NowBarTorchStrength(level.coerceIn(1, max), max, preview, commit)
+    } else {
+        null
+    }

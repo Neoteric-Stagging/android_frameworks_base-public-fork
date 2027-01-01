@@ -46,6 +46,7 @@ import com.android.systemui.res.R
 import com.android.systemui.shade.LargeScreenHeaderHelper
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.shared.R as sharedR
+import com.android.systemui.shared.clocks.maker.ClockMakerController
 import com.android.systemui.util.ui.value
 import dagger.Lazy
 import javax.inject.Inject
@@ -142,8 +143,33 @@ constructor(
                 val scale = if (movement.scaleClockOnly) movement.scale else 1F
                 setScaleX(getTargetClockFace(clock).views, scale)
                 setScaleY(getTargetClockFace(clock).views, scale)
+                if (clock is ClockMakerController) placeContentAround(clock)
             }
         }
+    }
+
+    /**
+     * Anchors smartspace, and with it notifications and media, to a Clock Maker clock.
+     *
+     * A large clock that shows its own date has to do this itself. Without an anchor everything
+     * below it ends up on top of the status bar. Smartspace may be gone, which voids its margins,
+     * so the distance has to be part of what it is anchored to.
+     */
+    private fun ConstraintSet.placeContentAround(clock: ClockMakerController) {
+        val contentBottom = clock.largeClock.view.contentBottom.value
+        val anchor =
+            if (contentBottom != null) {
+                createBarrier(
+                    R.id.clock_maker_content_bottom,
+                    Barrier.TOP,
+                    contentBottom,
+                    ClockViewIds.LOCKSCREEN_CLOCK_VIEW_LARGE,
+                )
+                R.id.clock_maker_content_bottom
+            } else {
+                R.id.small_clock_guideline_top
+            }
+        connect(sharedR.id.bc_smartspace_view, TOP, anchor, BOTTOM)
     }
 
     private fun getTargetClockFace(clock: ClockController): ClockFaceLayout =

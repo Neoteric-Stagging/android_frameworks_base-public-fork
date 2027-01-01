@@ -41,11 +41,14 @@ import com.android.systemui.keyguard.ui.viewmodel.KeyguardRootViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.plugins.keyguard.ui.clocks.AodClockBurnInModel
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockController
+import com.android.systemui.shared.clocks.maker.ClockMakerController
 import com.android.systemui.util.kotlin.DisposableHandles
 import com.android.systemui.util.ui.value
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 
 object KeyguardClockViewBinder {
@@ -120,6 +123,16 @@ object KeyguardClockViewBinder {
                                 }
                             }
                         }
+                    }
+
+                    launch {
+                        // What is below a Clock Maker clock moves along with its lower edge.
+                        viewModel.currentClock
+                            .flatMapLatest { clock ->
+                                (clock as? ClockMakerController)?.largeClock?.view?.contentBottom
+                                    ?: emptyFlow()
+                            }
+                            .collect { blueprintInteractor.refreshBlueprint(Type.DefaultTransition) }
                     }
 
                     launch {

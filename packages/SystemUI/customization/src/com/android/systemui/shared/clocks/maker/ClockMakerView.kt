@@ -44,6 +44,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Unified, lightweight Canvas-based clock view powering Neoteric's Clock Maker.
@@ -229,6 +232,7 @@ class ClockMakerView(
     fun setHasNotifications(present: Boolean, animate: Boolean = true) {
         if (hasNotifications == present) return
         hasNotifications = present
+        updateContentBottom()
         val target = if (present) 1f else 0f
         dynamicAnimator?.cancel()
         if (!animate || !isAttachedToWindow) {
@@ -245,6 +249,32 @@ class ClockMakerView(
                     invalidate()
                 }
                 start()
+            }
+    }
+
+    private val _contentBottom = MutableStateFlow<Int?>(0)
+
+    /**
+     * How far below the top of this view its drawing ends, so that notifications and media can
+     * start there. Dragging the clock moves the drawing but not the view.
+     *
+     * Null if the clock was dragged down so far that there is more room above it.
+     */
+    val contentBottom: StateFlow<Int?> = _contentBottom.asStateFlow()
+
+    /** Mirrors the transformation in [onDraw], for the state the clock is heading to. */
+    private fun updateContentBottom() {
+        val height = measuredHeight
+        val isShrunk = config.dynamicClock && hasNotifications
+        val scale = if (isShrunk) config.dynamicClockScale else 1f
+        val shift =
+            config.offsetY * resources.displayMetrics.heightPixels * 0.45f -
+                if (isShrunk) height * 0.22f else 0f
+        _contentBottom.value =
+            if (shift > height * 0.25f) {
+                null
+            } else {
+                (height / 2f * (1f + scale) + shift).roundToInt().coerceAtLeast(0)
             }
     }
 
@@ -855,6 +885,7 @@ class ClockMakerView(
             resolveSize(desiredW, widthMeasureSpec),
             resolveSize(desiredH, heightMeasureSpec),
         )
+        updateContentBottom()
     }
 
     override fun onDraw(canvas: Canvas) {

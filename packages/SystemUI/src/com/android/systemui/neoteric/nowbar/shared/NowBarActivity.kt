@@ -25,10 +25,11 @@ data class NowBarActivity(
     val text: String? = null,
     /** Live value such as a timer. Shares its type with the status bar chips it may come from. */
     val metric: OngoingActivityChipModel.Content? = null,
-    /** Completion in 0..1; rendered as the level of the liquid inside the capsule. */
+    /** Completion in 0..1, when the activity reports determinate progress. */
     val level: Float? = null,
     @ColorInt val accent: Int? = null,
     val media: NowBarMedia? = null,
+    val torchStrength: NowBarTorchStrength? = null,
     val actions: List<NowBarAction> = emptyList(),
     val open: (() -> Unit)? = null,
     /** Uid of the owning app. The activity is not shown while that app is on screen. */
@@ -63,18 +64,39 @@ data class NowBarAction(
     }
 }
 
+/** Brightness controls for a torch that exposes more than one nonzero level. */
+data class NowBarTorchStrength(
+    val level: Int,
+    val max: Int,
+    val preview: (Int) -> Unit,
+    val commit: (Int) -> Unit,
+)
+
 data class NowBarMedia(
     val artwork: ImageBitmap?,
     val isPlaying: Boolean,
-    val previous: MediaAction?,
-    val playPause: MediaAction?,
-    val next: MediaAction?,
-    val extra: MediaAction?,
+    val previous: NowBarMediaButton?,
+    val playPause: NowBarMediaButton?,
+    val next: NowBarMediaButton?,
+    val extra: NowBarMediaButton?,
     /** Null when the session is gone or doesn't expose playback. */
     val controller: MediaController?,
+    /** Where the sound goes, or null if that isn't known by name. */
     val outputName: String?,
     val openOutputSwitcher: (Expandable) -> Unit,
 )
+
+data class NowBarMediaButton(
+    val action: MediaAction,
+    /** What to draw instead of the icon of [action], or null if only that icon fits. */
+    val symbol: Symbol? = null,
+) {
+    enum class Symbol {
+        Previous,
+        PlayPause,
+        Next,
+    }
+}
 
 /**
  * Merges activities from all sources into display order.

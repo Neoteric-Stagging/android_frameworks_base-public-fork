@@ -7,16 +7,13 @@ package com.android.systemui.neoteric.nowbar.ui
 
 import android.graphics.Rect
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.util.lerp
-import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
@@ -25,16 +22,24 @@ import kotlinx.coroutines.launch
 /** Fixed measurements of the current display, in pixels. */
 data class NowBarMetrics(
     val windowWidth: Int,
+    val horizontalMargin: Float,
     val centerX: Float,
-    /** Top of the capsule in every state. */
+    /** Top of the compact capsule. */
     val top: Float,
+    val statusBarHeight: Int,
     /** Height of the resting capsule and diameter of the bead. */
     val rowHeight: Float,
+    /** What a second line adds to the resting capsule. */
+    val secondLineHeight: Float,
     /** Width of the camera the resting content has to stay clear of, or 0. */
     val cutoutWidth: Int,
     val maxCompactWidth: Int,
+    /** Like [maxCompactWidth], for the rare capsule that has to spell something out. */
+    val maxTitledWidth: Int,
     val expandedWidth: Int,
     val expandedRadius: Float,
+    /** How far the camera reaches into the capsule from its top, or 0. */
+    val cameraInset: Float,
     val beadGap: Float,
     val density: Float,
     val isRtl: Boolean,
@@ -63,7 +68,7 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
     /** 0 while hidden inside the camera, 1 when out. */
     private val presence = Animatable(0f)
 
-    // Width leads and height follows when expanding, which reads as liquid being poured.
+    // Width leads and height follows when expanding.
     private val spread = Animatable(0f)
     private val drop = Animatable(0f)
 
@@ -72,13 +77,32 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
     private val bead = Animatable(0f)
     private val press = Animatable(0f)
     private val slide = Animatable(0f)
-    private val level = Animatable(-1f)
-    private val slosh = Animatable(0f)
-    private val ripple = Animatable(1f)
-    private var rippleOrigin = Offset.Zero
+    private val bulge = Animatable(0f)
+
+    /** How far the resting capsule has swollen to hold a second line, 0..1 plus overshoot. */
+    val swell: Float
+        get() = bulge.value.coerceAtLeast(0f)
+
+    val isSwollen: Boolean
+        get() = bulge.value > 0.002f || bulge.targetValue > 0f
 
     val expansion: Float
         get() = drop.value.coerceIn(0f, 1f)
+
+    /** How far the content of the open panel has come into focus. */
+    val reveal: Float
+        get() = ((drop.value - 0.3f) / 0.6f).coerceIn(0f, 1f)
+
+    /** Where the open panel parts into two blocks, from its top, or 0 if it stays whole. */
+    var splitAt by mutableFloatStateOf(0f)
+
+    /** How far the blocks have come apart, 0..1 plus overshoot. */
+    val split: Float
+        get() = if (splitAt > 0f) ((drop.value - 0.62f) / 0.38f).coerceAtLeast(0f) else 0f
+
+    /** How far the panel's lower edge is from where it will rest; positive while it overshoots. */
+    val sag: Float
+        get() = (drop.value - 1f) * travel
 
     /** How far the content has been dragged sideways, in pixels. */
     val slideOffset: Float
@@ -97,24 +121,29 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
             // A fast drop pulls the sides in a little, and landing lets them out again.
             val pull = (drop.velocity * 0.007f).coerceIn(-0.035f, 0.035f)
             val width = lerp(compact, metrics.expandedWidth.toFloat(), spread.value) + swell
-            return (width * (1f - pull)).coerceIn(
-                metrics.rowHeight * 0.6f,
-                metrics.windowWidth.toFloat(),
-            )
+            // Leave the margin some give, or the sides would hit a wall when the panel lands.
+            val availableWidth =
+                2f *
+                    (minOf(centerX, metrics.windowWidth - centerX) -
+                        metrics.horizontalMargin * 0.35f)
+            return (width * (1f - pull))
+                .coerceAtLeast(metrics.rowHeight * 0.6f)
+                .coerceAtMost(availableWidth.coerceAtLeast(0f))
         }
 
     val height: Float
         get() {
             val swell = press.value * 2.5f * metrics.density * (1f - expansion)
             val scale = lerp(0.5f, 1f, presence.value.coerceAtMost(1f))
-            return (lerp(metrics.rowHeight, expandedHeight.value, drop.value) * scale + swell)
+            val resting = metrics.rowHeight + bulge.value * metrics.secondLineHeight
+            return (lerp(resting, expandedHeight.value, drop.value) * scale + swell)
                 .coerceAtLeast(metrics.rowHeight * 0.45f)
         }
 
     val centerX: Float
-        get() = metrics.centerX + slide.value * 0.06f
+        get() = metrics.centerX + slide.value * 0.1f
 
-    /** The capsule stays centered on the camera while it is no larger than the row. */
+    /** Stays put while the capsule opens: the panel grows out of the camera. */
     val top: Float
         get() = metrics.top + (metrics.rowHeight - height).coerceAtLeast(0f) / 2f
 
@@ -123,31 +152,10 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
 
     /** Whether the capsule needs more room than the status bar offers. */
     val needsTallWindow: Boolean
-        get() = isTouched || isExpanded || drop.value > 0.002f
+        get() = isTouched || isExpanded || drop.value > 0.002f || isSwollen
 
     val isGone: Boolean
         get() = presence.value <= 0.01f && presence.targetValue == 0f
-
-    fun fill(frame: LiquidGlass.Frame) {
-        val halfWidth = width / 2f
-        val center = centerX
-        frame.left = center - halfWidth
-        frame.right = center + halfWidth
-        frame.top = top
-        frame.bottom = frame.top + height
-        frame.radius = radius
-        frame.beadRadius = metrics.rowHeight / 2f * beadPresence.coerceAtMost(1f)
-        frame.beadX = beadCenterX(center, halfWidth)
-        frame.beadY = metrics.top + metrics.rowHeight / 2f
-        frame.level = level.value
-        frame.slosh = (slosh.value + abs(drop.velocity) * 0.03f).coerceIn(0f, 1f)
-        frame.isRtl = metrics.isRtl
-        frame.rippleX = rippleOrigin.x
-        frame.rippleY = rippleOrigin.y
-        frame.ripple = ripple.value
-        frame.elevation = expansion
-        frame.alpha = alpha
-    }
 
     fun beadCenterX(center: Float = centerX, halfWidth: Float = width / 2f): Float {
         val radius = metrics.rowHeight / 2f
@@ -172,16 +180,17 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
     fun expand(velocity: Float? = null) {
         isExpanded = true
         animate {
-            launch { spread.animateTo(1f, spring(0.78f, 480f), velocity ?: spread.velocity) }
-            launch { drop.animateTo(1f, spring(0.72f, 300f), velocity ?: drop.velocity) }
+            launch { spread.animateTo(1f, spring(0.7f, 330f), velocity ?: spread.velocity) }
+            launch { drop.animateTo(1f, spring(0.66f, 210f), velocity ?: drop.velocity) }
         }
     }
 
     fun collapse(velocity: Float? = null) {
         isExpanded = false
         animate {
-            launch { drop.animateTo(0f, spring(0.86f, 430f), velocity ?: drop.velocity) }
-            launch { spread.animateTo(0f, spring(0.74f, 360f), velocity ?: spread.velocity) }
+            // The sides snap past their rest and back, as if the camera pulled the panel in.
+            launch { drop.animateTo(0f, spring(0.8f, 360f), velocity ?: drop.velocity) }
+            launch { spread.animateTo(0f, spring(0.68f, 270f), velocity ?: spread.velocity) }
         }
     }
 
@@ -214,14 +223,9 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
     val travel: Float
         get() = (expandedHeight.targetValue - metrics.rowHeight).coerceAtLeast(metrics.rowHeight)
 
-    fun touchDown(position: Offset) {
+    fun touchDown() {
         isTouched = true
-        rippleOrigin = position
-        animate {
-            launch { press.animateTo(1f, spring(0.6f, 900f)) }
-            ripple.snapTo(0f)
-            ripple.animateTo(1f, tween(RIPPLE_MS, easing = LinearOutSlowInEasing))
-        }
+        animate { press.animateTo(1f, spring(0.6f, 900f)) }
     }
 
     fun touchUp() {
@@ -229,8 +233,13 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
         animate { press.animateTo(0f, spring(0.42f, 380f)) }
     }
 
+    fun setSwollen(swollen: Boolean) = animate {
+        if (swollen) bulge.animateTo(1f, spring(0.6f, 190f))
+        else bulge.animateTo(0f, spring(0.8f, 300f))
+    }
+
     fun setBeadVisible(visible: Boolean) = animate {
-        bead.animateTo(if (visible) 1f else 0f, spring(0.55f, 260f))
+        bead.animateTo(if (visible) 1f else 0f, spring(0.52f, 150f))
     }
 
     fun setCompactWidth(width: Int) = animate {
@@ -238,7 +247,7 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
         if (presence.value < 0.05f) {
             compactWidth.snapTo(target)
         } else {
-            compactWidth.animateTo(target, spring(0.7f, 380f))
+            compactWidth.animateTo(target, spring(0.62f, 240f))
         }
     }
 
@@ -251,35 +260,19 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
         }
     }
 
-    /** Raises or lowers the liquid, which sloshes in proportion to the change. */
-    fun setLevel(target: Float?) {
-        if (target == null) {
-            animate { level.snapTo(-1f) }
-            return
-        }
-        animate {
-            val change = if (level.value < 0f) 0.5f else abs(target - level.value)
-            if (level.value < 0f) level.snapTo(0f)
-            if (change > 0.01f) {
-                launch {
-                    slosh.snapTo(maxOf(slosh.value, (change * 3f).coerceIn(0.25f, 0.8f)))
-                    slosh.animateTo(0f, tween(SLOSH_MS, easing = LinearOutSlowInEasing))
-                }
-            }
-            level.animateTo(target, spring(0.9f, 60f))
-        }
-    }
-
     /** Where the outline is headed; used for touch, where chasing the animation is pointless. */
     fun touchBounds(outRect: Rect) {
         val slop = (6 * metrics.density).toInt()
         val halfWidth = (if (isExpanded) metrics.expandedWidth.toFloat() else restingWidth) / 2f
-        val height = if (isExpanded) expandedHeight.targetValue else metrics.rowHeight
+        val height =
+            if (isExpanded) expandedHeight.targetValue
+            else metrics.rowHeight + bulge.targetValue * metrics.secondLineHeight
+        val top = metrics.top
         outRect.set(
             (metrics.centerX - halfWidth).toInt() - slop,
-            0,
+            (top.toInt() - slop).coerceAtLeast(0),
             (metrics.centerX + halfWidth).toInt() + slop,
-            (metrics.top + height).toInt() + slop,
+            (top + height).toInt() + slop,
         )
         val beadExtent = (metrics.rowHeight + metrics.beadGap).toInt()
         if (!isExpanded && bead.targetValue > 0f) {
@@ -299,9 +292,4 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
     }
 
     private fun resist(overshoot: Float) = overshoot / (1f + overshoot * 3f) * 0.55f
-
-    private companion object {
-        const val RIPPLE_MS = 900
-        const val SLOSH_MS = 1_600
-    }
 }

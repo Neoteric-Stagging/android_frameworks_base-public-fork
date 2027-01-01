@@ -52,22 +52,27 @@ fun Modifier.nowBarGestures(motion: NowBarMotion, listener: () -> NowBarGestureL
         val switchDistance = 56.dp.toPx()
         val flingSpeed = 600.dp.toPx()
         awaitEachGesture {
+            // Buttons claim the press, but a swipe may still begin on one. Content that handles the
+            // movement or the release consumes that, which cancels the gesture here.
             val down = awaitFirstDown(requireUnconsumed = false)
-            val ownedByContent = down.isConsumed
             val tracker = VelocityTracker().apply { addPointerInputChange(down) }
-            motion.touchDown(down.position)
+            motion.touchDown()
             try {
                 val start =
-                    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    if (motion.isExpanded) {
+                        // Nothing to long-press, and buttons may be held for as long as one likes.
                         awaitGestureStart(down.id, down.position, tracker)
+                    } else {
+                        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            awaitGestureStart(down.id, down.position, tracker)
+                        }
                     }
                 when (start) {
                     // Nothing happened until the timeout.
-                    null ->
-                        if (!ownedByContent) {
-                            listener().onLongPress()
-                            consumeUntilUp(down.id)
-                        }
+                    null -> {
+                        listener().onLongPress()
+                        consumeUntilUp(down.id)
+                    }
                     GestureStart.Cancelled -> {}
                     is GestureStart.Tap -> listener().onTap(start.position)
                     GestureStart.Vertical ->

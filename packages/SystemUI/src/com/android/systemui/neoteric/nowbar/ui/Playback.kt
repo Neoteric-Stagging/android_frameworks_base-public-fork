@@ -8,6 +8,8 @@ package com.android.systemui.neoteric.nowbar.ui
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -15,8 +17,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import com.android.systemui.neoteric.nowbar.shared.NowBarActivity
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where a media session is in its current track. */
 @Immutable
@@ -34,42 +38,48 @@ data class Playback(
     }
 }
 
-/**
- * Follows the position of the media in [activity], or null if it is unknown.
- *
- * Refreshes every second while [isDetailed]. Otherwise only as often as a capsule [widthPx] wide can
- * visibly change, which for a typical song is every few seconds.
- */
+/** Follows the current track while its panel is on screen: every second, and whenever it jumps. */
 @Composable
-fun rememberPlayback(
-    activity: NowBarActivity?,
-    isDetailed: Boolean,
-    widthPx: Float,
-    dispatcher: CoroutineDispatcher,
-): Playback? {
-    val media = activity?.media
+fun rememberPlayback(activity: NowBarActivity, dispatcher: CoroutineDispatcher): Playback? {
+    val media = activity.media
     val playback by
         produceState<Playback?>(
             initialValue = null,
             media?.controller?.sessionToken,
-            activity?.title,
+            activity.title,
             media?.isPlaying,
-            isDetailed,
         ) {
             val controller = media?.controller
             if (controller == null) {
                 value = null
                 return@produceState
             }
-            while (true) {
-                // Reading a session is a binder call.
-                val current = withContext(dispatcher) { controller.readPlayback() }
-                value = current
-                if (current == null || media?.isPlaying != true) break
-                delay(
-                    if (isDetailed) 1_000L
-                    else (current.durationMs * 2 / widthPx).toLong().coerceIn(1_000L, 15_000L)
-                )
+            val changes = Channel<Unit>(Channel.CONFLATED)
+            val callback =
+                object : MediaController.Callback() {
+                    override fun onPlaybackStateChanged(state: PlaybackState?) {
+                        changes.trySend(Unit)
+                    }
+
+                    override fun onMetadataChanged(metadata: MediaMetadata?) {
+                        changes.trySend(Unit)
+                    }
+                }
+            try {
+                // Everything about a session is a binder call.
+                withContext(dispatcher) {
+                    controller.registerCallback(callback, Handler(Looper.getMainLooper()))
+                }
+                while (true) {
+                    value = withContext(dispatcher) { controller.readPlayback() }
+                    if (media.isPlaying) {
+                        withTimeoutOrNull(1_000L) { changes.receive() }
+                    } else {
+                        changes.receive()
+                    }
+                }
+            } finally {
+                withContext(NonCancellable + dispatcher) { controller.unregisterCallback(callback) }
             }
         }
     return playback

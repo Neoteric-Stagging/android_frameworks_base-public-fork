@@ -7248,6 +7248,15 @@ public final class Settings {
          */
         public static final String NOW_BAR_SYSTEM_EVENTS = "now_bar_system_events";
 
+        /** @hide */
+        public static final String NOW_BAR_WIDTH = "now_bar_width";
+
+        /** @hide */
+        public static final String NOW_BAR_HORIZONTAL_OFFSET = "now_bar_horizontal_offset";
+
+        /** @hide */
+        public static final String NOW_BAR_VERTICAL_OFFSET = "now_bar_vertical_offset";
+
         /**
          * Whether to play notification sound and vibrations when the screen is on
          * @hide

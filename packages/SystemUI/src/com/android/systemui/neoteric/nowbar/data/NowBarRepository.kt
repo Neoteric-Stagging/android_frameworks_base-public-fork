@@ -14,7 +14,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 
 /** Horizontal span of the resting capsule on the default display, in absolute pixels. */
-data class NowBarFootprint(val left: Int, val right: Int)
+data class NowBarFootprint(
+    val left: Int,
+    val right: Int,
+    /** Whether the open panel currently takes the place of the whole status bar. */
+    val isCoveringStatusBar: Boolean = false,
+)
+
+data class NowBarLayout(
+    /** Fills a phone up to the margins; the window limits it to what fits. */
+    val widthDp: Int = 420,
+    val horizontalOffsetDp: Int = 0,
+    val verticalOffsetDp: Int = 0,
+)
 
 /**
  * NowBar's user settings, plus the state it shares with the rest of the status bar.
@@ -39,6 +51,19 @@ class NowBarRepository @Inject constructor(settings: SystemSettingsRepository) {
 
     val areSystemEventsEnabled: Flow<Boolean> =
         settings.boolSetting(Settings.System.NOW_BAR_SYSTEM_EVENTS, true)
+
+    val layout: Flow<NowBarLayout> =
+        combine(
+            settings.intSetting(Settings.System.NOW_BAR_WIDTH, NowBarLayout().widthDp),
+            settings.intSetting(Settings.System.NOW_BAR_HORIZONTAL_OFFSET),
+            settings.intSetting(Settings.System.NOW_BAR_VERTICAL_OFFSET),
+        ) { width, horizontal, vertical ->
+            NowBarLayout(
+                width.coerceIn(200, 480),
+                horizontal.coerceIn(-80, 80),
+                vertical.coerceIn(-24, 160),
+            )
+        }
 
     /**
      * True while NowBar presents ongoing activities on the default display, in which case the status
