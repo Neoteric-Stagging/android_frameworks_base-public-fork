@@ -5,6 +5,7 @@
 
 package com.android.systemui.neoteric.nowbar.shared
 
+import android.graphics.drawable.Drawable
 import android.media.session.MediaController
 import androidx.annotation.ColorInt
 import androidx.compose.ui.graphics.ImageBitmap
@@ -73,17 +74,39 @@ data class NowBarTorchStrength(
 )
 
 data class NowBarMedia(
+    val appIcon: NowBarAppIcon?,
+    /** Square cover. */
     val artwork: ImageBitmap?,
+    /** The whole picture, for use behind the controls. Present if [artwork] is. */
+    val backdrop: NowBarBackdrop?,
     val isPlaying: Boolean,
     val previous: NowBarMediaButton?,
     val playPause: NowBarMediaButton?,
     val next: NowBarMediaButton?,
-    val extra: NowBarMediaButton?,
+    /** What the app itself offers, such as liking a song; most important first. */
+    val extras: List<NowBarMediaButton>,
     /** Null when the session is gone or doesn't expose playback. */
     val controller: MediaController?,
     /** Where the sound goes, or null if that isn't known by name. */
     val outputName: String?,
+    /** Symbol of where the sound goes, or null if that isn't known. */
+    val outputIcon: Drawable?,
     val openOutputSwitcher: (Expandable) -> Unit,
+)
+
+/** The launcher icon of an app. */
+data class NowBarAppIcon(
+    val image: ImageBitmap,
+    /** Whether this is only the symbol, to be drawn in a color of choice. */
+    val isSymbol: Boolean,
+)
+
+/** A picture to put controls on, and the colors that go with it. */
+data class NowBarBackdrop(
+    val image: ImageBitmap,
+    @ColorInt val scrim: Int,
+    @ColorInt val primary: Int,
+    @ColorInt val onPrimary: Int,
 )
 
 data class NowBarMediaButton(

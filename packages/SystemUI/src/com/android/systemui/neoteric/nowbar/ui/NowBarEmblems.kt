@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,16 +45,20 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
+/** Size of the app's icon in an open player. */
+val AppIconSize = 26.dp
+
 /** An element that exists once and travels between its place at rest and in the open panel. */
 private class Traveller(val open: DpSize, val restScale: Float, val restInset: Dp, val openInset: Dp)
 
-private val Artwork = Traveller(DpSize(60.dp, 60.dp), 23f / 60f, 7.dp, PanelPadding)
+private val Artwork =
+    Traveller(DpSize(AppIconSize, AppIconSize), 23.dp / AppIconSize, 7.dp, PanelPadding)
 private val Badge = Traveller(DpSize(46.dp, 46.dp), 0.75f, 1.5.dp, PanelPadding)
-private val Wave = Traveller(DpSize(25.dp, 21.dp), 0.72f, 10.dp, PanelPadding + 2.dp)
+// Ends up where the output chip has its icon, unless that comes with a name.
+private val Wave = Traveller(DpSize(25.dp, 21.dp), 0.72f, 10.dp, PanelPadding + 3.5.dp)
 
-/** Side length of the picture that leads the open panel. */
-val NowBarActivity.emblemSize: Dp
-    get() = (if (media != null) Artwork else Badge).open.width
+/** Side length of the picture that leads the open panel, unless that is a player. */
+val BadgeSize: Dp = Badge.open.width
 
 /** Room the picture takes at the start of the resting capsule. */
 val NowBarActivity.restingEmblemExtent: Dp
@@ -69,9 +74,14 @@ val RestingWaveExtent = 28.dp
  * the two read as one object.
  */
 @Composable
-fun NowBarEmblems(activity: NowBarActivity, motion: NowBarMotion, colors: NowBarColors) {
+fun NowBarEmblems(
+    activity: NowBarActivity,
+    motion: NowBarMotion,
+    pillColors: NowBarColors,
+    colors: NowBarColors,
+) {
     AnimatedContent(
-        targetState = activity to colors,
+        targetState = Triple(activity, pillColors, colors),
         contentKey = { it.first.key },
         transitionSpec = {
             // This fills the window, whose height changes at once. Animating that would drag the
@@ -80,18 +90,28 @@ fun NowBarEmblems(activity: NowBarActivity, motion: NowBarMotion, colors: NowBar
         },
         modifier = Modifier.fillMaxSize(),
         label = "NowBarEmblems",
-    ) { (shown, shownColors) ->
+    ) { (shown, shownPill, shownColors) ->
         Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
             val media = shown.media
             val traveller = if (media != null) Artwork else Badge
             val clock = rememberPlayClock(media?.isPlaying == true)
-            Emblem(shown, motion, shownColors, clock, Modifier.travel(traveller, true, motion))
+            Emblem(
+                shown,
+                motion,
+                shownPill,
+                shownColors,
+                clock,
+                Modifier.travel(traveller, true, motion),
+            )
             if (media != null) {
                 Waveform(
                     media.isPlaying,
-                    shownColors.accent,
+                    shownPill.accent,
                     clock,
-                    Modifier.travel(Wave, false, motion),
+                    // Makes way for the button that picks the output.
+                    Modifier.travel(Wave, false, motion).graphicsLayer {
+                        alpha = 1f - motion.handover
+                    },
                 )
             }
         }
@@ -102,6 +122,7 @@ fun NowBarEmblems(activity: NowBarActivity, motion: NowBarMotion, colors: NowBar
 private fun Emblem(
     activity: NowBarActivity,
     motion: NowBarMotion,
+    pillColors: NowBarColors,
     colors: NowBarColors,
     clock: FloatState,
     modifier: Modifier,
@@ -114,13 +135,43 @@ private fun Emblem(
             },
             contentAlignment = Alignment.Center,
         ) {
-            Glyph(activity, colors.accent, 24.dp)
+            // The same glyph in the color of either surface, one fading into the other.
+            Glyph(
+                activity,
+                pillColors.accent,
+                24.dp,
+                Modifier.graphicsLayer { alpha = 1f - motion.expansion },
+            )
+            Glyph(
+                activity,
+                colors.accent,
+                24.dp,
+                Modifier.graphicsLayer { alpha = motion.expansion },
+            )
         }
         return
+    }
+    // At rest the cover says what is playing. The open panel is made of it, so there the same spot
+    // tells which app plays.
+    val appIcon = media.appIcon
+    val coverAlpha = {
+        if (appIcon == null) 1f else 1f - motion.handover
+    }
+    if (appIcon != null) {
+        Image(
+            appIcon.image,
+            contentDescription = null,
+            colorFilter = if (appIcon.isSymbol) ColorFilter.tint(colors.primary) else null,
+            // In line with the title below, whatever the proportions of the symbol.
+            alignment = Alignment.CenterStart,
+            filterQuality = FilterQuality.High,
+            modifier = modifier.graphicsLayer { alpha = 1f - coverAlpha() },
+        )
     }
     AnimatedContent(
         media.artwork,
         modifier.graphicsLayer {
+            alpha = coverAlpha()
             clip = true
             shape = CookieShape(squareness = motion.expansion, turn = clock.floatValue * 0.45f)
         },
@@ -140,14 +191,18 @@ private fun Emblem(
             )
         } else {
             Box(
-                Modifier.fillMaxSize().drawBehind { drawRect(colors.wash) },
+                Modifier.fillMaxSize().drawBehind { drawRect(pillColors.wash) },
                 contentAlignment = Alignment.Center,
             ) {
-                Glyph(activity, colors.ink, 30.dp)
+                Glyph(activity, pillColors.ink, 16.dp)
             }
         }
     }
 }
+
+/** How far what belongs to the pill has given its place to what belongs to the open panel. */
+private val NowBarMotion.handover: Float
+    get() = (expansion * 1.7f - 0.35f).coerceIn(0f, 1f)
 
 private fun Modifier.travel(traveller: Traveller, isAtStart: Boolean, motion: NowBarMotion) =
     size(traveller.open).graphicsLayer {
@@ -160,7 +215,7 @@ private fun Modifier.travel(traveller: Traveller, isAtStart: Boolean, motion: No
         val inset = lerp(restInset, traveller.openInset.toPx(), progress)
         val isOnLeft = isAtStart != metrics.isRtl
         val halfWidth = motion.width / 2f
-        val openCenter = PanelPadding.toPx() + emblemCenter(traveller).toPx()
+        val openCenter = PanelPadding.toPx() + motion.headingCenter
         val restCenter =
             minOf(motion.height, metrics.rowHeight) / 2f + motion.swell * 4.dp.toPx()
 
@@ -176,10 +231,6 @@ private fun Modifier.travel(traveller: Traveller, isAtStart: Boolean, motion: No
         // There is only room for both once the capsule has come out of the camera.
         alpha = if (isAtStart) motion.alpha else ((motion.alpha - 0.5f) * 2f).coerceIn(0f, 1f)
     }
-
-/** The waveform shares its line with the artwork. */
-private fun emblemCenter(traveller: Traveller): Dp =
-    (if (traveller === Badge) Badge else Artwork).open.height / 2
 
 /** Seconds of playback seen so far; drives everything that moves with the music. */
 @Composable
@@ -206,7 +257,12 @@ fun rememberPlayClock(isPlaying: Boolean): FloatState {
 
 /** Sign of life for playing media; settles into a row of dots while paused. */
 @Composable
-private fun Waveform(isPlaying: Boolean, color: Color, clock: FloatState, modifier: Modifier) {
+private fun Waveform(
+    isPlaying: Boolean,
+    color: Color,
+    clock: FloatState,
+    modifier: Modifier,
+) {
     val energy =
         animateFloatAsState(if (isPlaying) 1f else 0f, spring(0.75f, 160f), label = "energy")
     Canvas(modifier) {

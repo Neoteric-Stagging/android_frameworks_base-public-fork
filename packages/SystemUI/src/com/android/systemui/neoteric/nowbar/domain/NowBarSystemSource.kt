@@ -183,7 +183,6 @@ constructor(
             icon = Icon.Resource(R.drawable.vd_flashlight_on, contentDescription = null),
             source = label,
             title = label,
-            accent = context.getColor(R.color.now_bar_flashlight),
             torchStrength =
                 level?.let {
                     val interactor = flashlightInteractor.get()

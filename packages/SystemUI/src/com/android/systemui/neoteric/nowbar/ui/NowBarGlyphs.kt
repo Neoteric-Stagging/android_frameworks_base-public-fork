@@ -26,9 +26,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
+
+// Like other icons, these leave some space within their bounds. Their proportions are those of the
+// symbols in the shade's media controls.
 
 /** Play and pause, one growing out of the other. */
 @Composable
@@ -44,17 +46,17 @@ fun PlayPauseGlyph(isPlaying: Boolean, color: Color, modifier: Modifier = Modifi
         modifier = modifier,
         label = "PlayPause",
     ) { showsPause ->
-        Canvas(Modifier.size(24.dp)) {
+        Canvas(Modifier.fillMaxSize()) {
             if (showsPause) {
-                val bar = Size(size.width * 0.245f, size.height * 0.84f)
+                val bar = Size(size.width * 0.19f, size.height * 0.58f)
                 val top = (size.height - bar.height) / 2f
                 val corner = CornerRadius(bar.width * 0.27f)
-                val inset = size.width * 0.15f
+                val inset = size.width * 0.235f
                 drawRoundRect(color, Offset(inset, top), bar, corner)
                 drawRoundRect(color, Offset(size.width - inset - bar.width, top), bar, corner)
             } else {
                 // Shifted right, as a triangle's weight is off its center.
-                drawPointer(color, size.width * 0.17f, size.width * 0.78f, size.height * 0.9f)
+                drawPointer(color, size.width * 0.31f, size.width * 0.48f, size.height * 0.6f)
             }
         }
     }
@@ -68,14 +70,14 @@ fun SkipGlyph(
     progress: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier.size(22.dp)) {
-        val dart = sin(progress().coerceIn(0f, 1f) * PI.toFloat()) * size.width * 0.14f
+    Canvas(modifier) {
+        val dart = sin(progress().coerceIn(0f, 1f) * PI.toFloat()) * size.width * 0.12f
         scale(scaleX = if (isForward) 1f else -1f, scaleY = 1f) {
-            drawPointer(color, size.width * 0.08f + dart, size.width * 0.62f, size.height * 0.74f)
-            val wall = Size(size.width * 0.13f, size.height * 0.74f)
+            drawPointer(color, size.width * 0.22f + dart, size.width * 0.42f, size.height * 0.53f)
+            val wall = Size(size.width * 0.09f, size.height * 0.53f)
             drawRoundRect(
                 color,
-                Offset(size.width * 0.79f + dart * 0.4f, (size.height - wall.height) / 2f),
+                Offset(size.width * 0.69f + dart * 0.4f, (size.height - wall.height) / 2f),
                 wall,
                 CornerRadius(wall.width / 2f),
             )

@@ -93,6 +93,9 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
     val reveal: Float
         get() = ((drop.value - 0.3f) / 0.6f).coerceIn(0f, 1f)
 
+    /** Middle of the heading's text, from the top of the heading. Everything beside it aligns. */
+    var headingCenter by mutableFloatStateOf(0f)
+
     /** Where the open panel parts into two blocks, from its top, or 0 if it stays whole. */
     var splitAt by mutableFloatStateOf(0f)
 
@@ -218,6 +221,10 @@ class NowBarMotion(private val scope: CoroutineScope, metrics: NowBarMetrics) {
 
     /** Converts a finger's vertical speed to expansions per second. */
     fun toExpansionVelocity(pixelsPerSecond: Float) = pixelsPerSecond / travel
+
+    /** Height of the open panel at rest. */
+    val openHeight: Float
+        get() = expandedHeight.targetValue
 
     /** How far the finger has to move to expand the capsule. */
     val travel: Float

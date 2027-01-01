@@ -154,7 +154,8 @@ fun NowBar(
     }
     LaunchedEffect(isIntroducing) { motion.setSwollen(isIntroducing) }
 
-    val colors = rememberColors(activity)
+    val colors = rememberPanelColors(activity)
+    val pillColors = rememberPillColors(activity)
 
     val currentActivity by rememberUpdatedState(activity)
     val listener by
@@ -229,6 +230,9 @@ fun NowBar(
         val isExpandedNeeded by remember { derivedStateOf { motion.needsTallWindow } }
         Box(Modifier.fillMaxSize().nowBarSurface(motion, colors, isBlurSupported)) {
             if (isExpandedNeeded) {
+                NowBarBackdropLayer(activity.media?.backdrop, motion)
+                val effects = remember { NowBarTouchEffects(motion) }
+                if (activity.media != null) effects.Layer()
                 val playback = rememberPlayback(activity, host.bgDispatcher)
                 ActivitySwitcher(
                     activity,
@@ -258,6 +262,7 @@ fun NowBar(
                         position = activities.indexOfFirst { it.key == shown.key },
                         count = if (isGlance) 1 else activities.size,
                         motion = motion,
+                        effects = effects,
                         colors = colors,
                         sliderHapticsFactory = sliderHapticsFactory,
                         onOpen = current.open?.let { launch ->
@@ -274,6 +279,9 @@ fun NowBar(
                                     motion.setExpandedHeight(it.height)
                                 }
                             },
+                        onHeadingCentered = {
+                            if (shown.key == currentActivity.key) motion.headingCenter = it
+                        },
                         onSplit = {
                             if (shown.key == currentActivity.key) motion.splitAt = it
                         },
@@ -287,17 +295,17 @@ fun NowBar(
                 isForward,
                 metrics,
                 motion,
-                colors,
+                pillColors,
                 onOpen = activity.open,
                 onTuck = { host.tuck(activity) }.takeIf { isGlance || activity.canBeTucked },
                 onNext = secondary?.let { next -> { switchTo(next, forward = true) } },
             )
-            NowBarEmblems(activity, motion, colors)
+            NowBarEmblems(activity, motion, pillColors, colors)
             val isSwollen by remember { derivedStateOf { motion.isSwollen } }
             if (isSwollen) {
                 NowBarSecondLine(
                     activity.title,
-                    colors,
+                    pillColors,
                     Modifier.placeInCapsule(motion, metrics.maxCompactWidth, isExact = true) {
                         val reveal = ((motion.swell - 0.35f) / 0.6f).coerceIn(0f, 1f)
                         val dismissal = (motion.expansion * 5f).coerceIn(0f, 1f)
@@ -456,7 +464,7 @@ private fun BeadContent(
                 filterQuality = FilterQuality.High,
             )
         } else {
-            Glyph(activity, tint = rememberColors(activity).accent, size = 17.dp)
+            Glyph(activity, tint = rememberPillColors(activity).accent, size = 17.dp)
         }
     }
 }
@@ -517,25 +525,54 @@ private fun Modifier.placeInCapsule(
     }
 }
 
+/** Colors on the open panel. */
 @Composable
-private fun rememberColors(activity: NowBarActivity): NowBarColors {
+private fun rememberPanelColors(activity: NowBarActivity): NowBarColors {
     val scheme = MaterialTheme.colorScheme
     val effects = LocalAndroidColorScheme.current
-    return remember(activity.accent, scheme, effects) {
+    val backdrop = activity.media?.backdrop
+    return remember(activity.accent, backdrop, scheme, effects) {
         val base = effects.surfaceEffect0Fallback
-        NowBarColors(
-            ink = scheme.onSurface,
-            quietInk = scheme.onSurfaceVariant,
-            accent =
-                activity.accent?.let { Color(legible(it, scheme.onSurface.toArgb(), base.toArgb())) }
-                    ?: scheme.primary,
-            primary = scheme.primary,
-            onPrimary = scheme.onPrimary,
-            error = scheme.error,
-            onError = scheme.onError,
-            wash = effects.surfaceEffect2,
-            surface = effects.surfaceEffect0,
-            opaqueSurface = base,
+        val themed =
+            NowBarColors(
+                ink = scheme.onSurface,
+                quietInk = scheme.onSurfaceVariant,
+                accent = activity.accent?.readableOn(base, scheme.onSurface) ?: scheme.primary,
+                primary = scheme.primary,
+                onPrimary = scheme.onPrimary,
+                error = scheme.error,
+                onError = scheme.onError,
+                wash = effects.surfaceEffect2,
+                surface = effects.surfaceEffect0,
+                opaqueSurface = base,
+            )
+        if (backdrop == null) return@remember themed
+        // On a picture, colors have to come from that picture.
+        val scrim = Color(backdrop.scrim).copy(alpha = 1f)
+        themed.copy(
+            ink = Color.White,
+            quietInk = Color.White.copy(alpha = 0.8f),
+            accent = Color(backdrop.primary),
+            primary = Color(backdrop.primary),
+            onPrimary = Color(backdrop.onPrimary),
+            wash = Color.White.copy(alpha = 0.16f),
+            surface = scrim,
+            opaqueSurface = scrim,
+        )
+    }
+}
+
+/** Colors on the resting capsule, which is black in any theme. */
+@Composable
+private fun rememberPillColors(activity: NowBarActivity): NowBarColors {
+    val panel = rememberPanelColors(activity)
+    return remember(activity.accent, panel) {
+        val accent = activity.accent ?: panel.accent.toArgb()
+        panel.copy(
+            ink = Color.White,
+            quietInk = Color.White.copy(alpha = 0.72f),
+            accent = accent.readableOn(Color.Black, Color.White),
+            wash = Color.White.copy(alpha = 0.15f),
         )
     }
 }
@@ -544,12 +581,12 @@ private fun rememberColors(activity: NowBarActivity): NowBarColors {
 private const val INTRODUCTION_DELAY_MS = 350L
 private const val INTRODUCTION_MS = 4_200L
 
-/** Moves [color] towards [ink] until it can be told apart from [background]. */
-private fun legible(color: Int, ink: Int, background: Int): Int {
-    var result = color
+/** This color, moved towards [ink] until it can be told apart from [background]. */
+private fun Int.readableOn(background: Color, ink: Color): Color {
+    var result = this
     for (step in 1..10) {
-        if (ColorUtils.calculateContrast(result, background) >= 3.0) break
-        result = ColorUtils.blendARGB(color, ink, step / 10f)
+        if (ColorUtils.calculateContrast(result, background.toArgb()) >= 3.5) break
+        result = ColorUtils.blendARGB(this, ink.toArgb(), step / 10f)
     }
-    return result
+    return Color(result)
 }

@@ -7,6 +7,13 @@ package com.android.systemui.neoteric.nowbar.ui
 
 import android.graphics.Canvas
 import android.view.View
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -19,15 +26,21 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
+import com.android.systemui.media.controls.ui.controller.MediaControlPanel
+import com.android.systemui.neoteric.nowbar.shared.NowBarBackdrop
 import com.android.systemui.res.R
 import kotlin.math.roundToInt
 
@@ -36,8 +49,10 @@ val BlockGap = 4.dp
 private val BlockInnerRadius = 8.dp
 
 /**
- * What NowBar is made of: blurred background under a translucent layer of the theme's surface
- * color, the same as the volume panel.
+ * What NowBar is made of.
+ *
+ * At rest it is black, as if it were part of the camera. Opening turns it into blurred background
+ * under a translucent layer of the theme's surface color, the same as the volume panel.
  *
  * The open panel consists of two blocks. They are one until the panel is nearly open, then part.
  */
@@ -61,8 +76,6 @@ fun Modifier.nowBarSurface(
     return drawWithCache {
         val outline = Path()
         val blocks = Path()
-        // Half of it is clipped away.
-        val rim = Stroke(width = 1.dp.toPx())
         val neckReach = 4.dp.toPx()
         val radiusPx = blurRadius.roundToPx()
         onDrawWithContent {
@@ -93,6 +106,11 @@ fun Modifier.nowBarSurface(
                 )
             }
 
+            val openness = (motion.expansion * 1.8f).coerceAtMost(1f)
+            val openFill =
+                if (blur != null || colors.surface.alpha == 1f) colors.surface
+                else colors.opaqueSurface
+            val fill = lerp(Color.Black, openFill, openness)
             blur?.let { regions ->
                 drawIntoCanvas {
                     regions.draw(
@@ -101,20 +119,71 @@ fun Modifier.nowBarSurface(
                         lower,
                         Offset(beadX, middle),
                         beadRadius,
-                        radiusPx,
+                        // Nothing to see behind an opaque surface, so don't spend power on it.
+                        if (fill.alpha < 1f) radiusPx else 0,
                         opacity,
                     )
                 }
             }
-            val fill = if (blur != null) colors.surface else colors.opaqueSurface
             drawPath(outline, fill.copy(alpha = fill.alpha * opacity))
             clipPath(blocks) { this@onDrawWithContent.drawContent() }
-            clipPath(outline) {
-                drawPath(outline, colors.ink.copy(alpha = 0.08f * opacity), style = rim)
-            }
         }
     }
 }
+
+/**
+ * The album art across the whole open panel, under a scrim, like in the shade's media controls.
+ *
+ * It stands still while the panel opens around it.
+ */
+@Composable
+fun NowBarBackdropLayer(backdrop: NowBarBackdrop?, motion: NowBarMotion) {
+    AnimatedContent(
+        backdrop,
+        Modifier.fillMaxSize(),
+        transitionSpec = {
+            fadeIn(spring(1f, 160f))
+                .togetherWith(ExitTransition.KeepUntilTransitionsFinished)
+                .using(null)
+        },
+        contentKey = { it?.image },
+        label = "NowBarBackdrop",
+    ) { shown ->
+        if (shown == null) return@AnimatedContent
+        Canvas(Modifier.fillMaxSize()) {
+            val opacity = ((motion.expansion - 0.1f) * 1.6f).coerceIn(0f, 1f) * motion.alpha
+            if (opacity <= 0f) return@Canvas
+            val width = maxOf(motion.width, motion.metrics.expandedWidth.toFloat())
+            val height = maxOf(motion.height, motion.openHeight)
+            val zoom =
+                maxOf(width / shown.image.width, height / shown.image.height) *
+                    (1.12f - 0.12f * motion.expansion)
+            val drawnWidth = shown.image.width * zoom
+            val drawnHeight = shown.image.height * zoom
+            drawImage(
+                shown.image,
+                dstOffset =
+                    IntOffset(
+                        (motion.centerX - drawnWidth / 2f).roundToInt(),
+                        (motion.top + (height - drawnHeight) / 2f).roundToInt(),
+                    ),
+                dstSize = IntSize(drawnWidth.roundToInt(), drawnHeight.roundToInt()),
+                alpha = opacity,
+            )
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color(shown.scrim).copy(alpha = SCRIM_TOP * opacity),
+                    1f to Color(shown.scrim).copy(alpha = SCRIM_BOTTOM * opacity),
+                    startY = motion.top,
+                    endY = motion.top + height,
+                )
+            )
+        }
+    }
+}
+
+private const val SCRIM_TOP = MediaControlPanel.MEDIA_PLAYER_SCRIM_START_ALPHA
+private const val SCRIM_BOTTOM = MediaControlPanel.MEDIA_PLAYER_SCRIM_END_ALPHA
 
 /** The outline as one block, or as two if the panel has come far enough apart. */
 private fun NowBarMotion.blocks(gap: Float, innerRadius: Float): Pair<RoundRect, RoundRect?> {

@@ -36,10 +36,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon as MaterialIcon
@@ -92,6 +92,7 @@ import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
 import com.android.systemui.neoteric.nowbar.shared.NowBarAction
 import com.android.systemui.neoteric.nowbar.shared.NowBarActivity
 import com.android.systemui.neoteric.nowbar.shared.NowBarActivity.Rank
+import com.android.systemui.neoteric.nowbar.shared.NowBarMedia
 import com.android.systemui.neoteric.nowbar.shared.NowBarTorchStrength
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel.Content
@@ -273,11 +274,13 @@ fun NowBarExpanded(
     position: Int,
     count: Int,
     motion: NowBarMotion,
+    effects: NowBarTouchEffects,
     colors: NowBarColors,
     sliderHapticsFactory: SliderHapticsViewModel.Factory,
     onOpen: (() -> Unit)?,
     onAction: () -> Unit,
     onSplit: (Float) -> Unit,
+    onHeadingCentered: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val media = activity.media
@@ -291,25 +294,44 @@ fun NowBarExpanded(
     val hasBody =
         media != null || strength != null || activity.level != null || rowActions.isNotEmpty()
     Column(modifier.fillMaxWidth()) {
-        Heading(
-            activity,
-            motion,
-            colors,
-            onOpen,
-            value = previewLevel?.let { asPercent(it.toFloat() / (strength?.max ?: it)) },
-            modifier =
-                Modifier.onSizeChanged { onSplit(if (hasBody) it.height.toFloat() else 0f) }
-                    .padding(PanelPadding),
-        ) {
-            callActions.forEach { CallButton(it, colors, onAction) }
+        if (media != null) {
+            PlayerHeading(
+                activity,
+                media,
+                motion,
+                colors,
+                onOpen,
+                onAction,
+                onHeadingCentered,
+                // A player is one thing. Other panels put their controls in a block of their own.
+                Modifier.onSizeChanged { onSplit(0f) }
+                    .padding(start = PanelPadding, top = PanelPadding, end = PanelPadding)
+                    .padding(bottom = 6.dp),
+            )
+        } else {
+            Heading(
+                activity,
+                motion,
+                colors,
+                onOpen,
+                onHeadingCentered,
+                value = previewLevel?.let { asPercent(it.toFloat() / (strength?.max ?: it)) },
+                modifier =
+                    Modifier.onSizeChanged { onSplit(if (hasBody) it.height.toFloat() else 0f) }
+                        .padding(PanelPadding),
+            ) {
+                callActions.forEach { CallButton(it, colors, onAction) }
+            }
         }
         if (hasBody) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(top = BlockGap).padding(BodyPadding),
+                verticalArrangement = Arrangement.spacedBy(if (media != null) 6.dp else 12.dp),
+                modifier =
+                    if (media != null) Modifier.padding(PlayerBodyPadding)
+                    else Modifier.padding(top = BlockGap).padding(BodyPadding),
             ) {
                 if (media != null) {
-                    NowBarMediaControls(media, playback, motion, colors, onOutputOpened = onAction)
+                    NowBarMediaControls(media, playback, motion, effects, colors)
                 } else if (strength != null) {
                     Box(Modifier.hangFromEdge(motion, 0.3f)) {
                         TorchBeam(
@@ -346,6 +368,52 @@ fun NowBarExpanded(
     }
 }
 
+/**
+ * The heading of a player, arranged like in the shade: the app and the output on one line, on either
+ * side of the camera, and below them the song.
+ */
+@Composable
+private fun PlayerHeading(
+    activity: NowBarActivity,
+    media: NowBarMedia,
+    motion: NowBarMotion,
+    colors: NowBarColors,
+    onOpen: (() -> Unit)?,
+    onOutputOpened: () -> Unit,
+    onCentered: (Float) -> Unit,
+    modifier: Modifier,
+) {
+    val interactions = remember { MutableInteractionSource() }
+    Column(modifier.fillMaxWidth().opens(onOpen, motion, interactions)) {
+        // The app's icon is one of the emblems.
+        Box(
+            Modifier.fillMaxWidth().height(AppIconSize).layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    placeable.place(0, 0)
+                    onCentered(placeable.height / 2f)
+                }
+            },
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            NowBarOutputChip(
+                media,
+                colors,
+                onOutputOpened,
+                // Leaves the middle to the camera.
+                Modifier.fillMaxWidth(0.4f).wrapContentWidth(Alignment.End),
+            )
+        }
+        Titles(
+            activity.title,
+            activity.subtitle(),
+            colors,
+            maxDetailLines = 1,
+            Modifier.hangFromEdge(motion, 0.14f).padding(top = 14.dp).pressable(interactions),
+        )
+    }
+}
+
 /** What this is about. Opens the app, if there is one to open. */
 @Composable
 private fun Heading(
@@ -353,98 +421,37 @@ private fun Heading(
     motion: NowBarMotion,
     colors: NowBarColors,
     onOpen: (() -> Unit)?,
+    onCentered: (Float) -> Unit,
     value: String?,
     modifier: Modifier,
     trailing: @Composable () -> Unit,
 ) {
     val interactions = remember { MutableInteractionSource() }
-    // The second tap of a double tap on the capsule must not land here.
-    val isSettled by remember(motion) {
-        derivedStateOf { motion.isExpanded && motion.expansion > 0.9f }
-    }
-    val opens =
-        if (onOpen == null) {
-            Modifier
-        } else {
-            Modifier.clickable(
-                interactionSource = interactions,
-                indication = null,
-                enabled = isSettled,
-                onClickLabel = stringResource(R.string.now_bar_open),
-                onClick = onOpen,
-            )
-        }
-    val media = activity.media
-    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-    val emblem = activity.emblemSize
     val cameraInset =
         with(LocalDensity.current) { motion.metrics.cameraInset.toDp() - PanelPadding }
             .coerceAtLeast(0.dp)
-    val metric =
-        value
-            ?: metricText(activity.metric)
-            ?: activity.levelText()
-    val subtitle =
-        (activity.text?.takeIf { it.isNotBlank() } ?: activity.source).takeUnless {
-            it.isBlank() || it == activity.title
-        }
+    val metric = value ?: metricText(activity.metric) ?: activity.levelText()
 
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.weight(1f).then(opens).pressable(interactions)) {
-            Spacer(Modifier.size(emblem))
-            AnimatedContent(
-                targetState = activity.title to subtitle,
-                contentKey = { it.first },
-                // A new song pushes the old one out, like a record being changed.
-                transitionSpec = {
-                    (fadeIn(spring(1f, 260f)) +
-                            slideInHorizontally(spring(0.78f, 260f)) { it / 4 * direction })
-                        .togetherWith(
-                            fadeOut(spring(1f, 900f)) +
-                                slideOutHorizontally(spring(1f, 420f)) { -it / 5 * direction }
-                        )
-                        .using(SizeTransform(clip = false) { _, _ -> snap() })
-                },
-                modifier =
-                    Modifier.weight(1f).padding(start = 13.dp).centerBelow(cameraInset, emblem),
-                label = "NowBarTitle",
-            ) { (title, detail) ->
-                Column(Modifier.fillMaxWidth()) {
-                    Text(
-                        title,
-                        style = panelText(16.sp, FontWeight.SemiBold),
-                        color = colors.ink,
-                        maxLines = 1,
-                        modifier =
-                            Modifier.fadeEnd()
-                                .basicMarquee(
-                                    iterations = Int.MAX_VALUE,
-                                    initialDelayMillis = 1_800,
-                                    repeatDelayMillis = 2_400,
-                                ),
-                    )
-                    if (detail != null) {
-                        Text(
-                            detail,
-                            style = panelText(14.5.sp),
-                            color = colors.quietInk,
-                            maxLines = if (media != null) 1 else 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 1.dp),
-                        )
-                    }
-                }
-            }
+        Row(Modifier.weight(1f).opens(onOpen, motion, interactions).pressable(interactions)) {
+            Spacer(Modifier.size(BadgeSize))
+            Titles(
+                activity.title,
+                activity.subtitle(),
+                colors,
+                maxDetailLines = 2,
+                Modifier.weight(1f)
+                    .padding(start = 13.dp)
+                    .centerBelow(cameraInset, BadgeSize, onCentered),
+            )
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.heightIn(min = emblem),
+            modifier =
+                Modifier.graphicsLayer { translationY = motion.headingCenter - size.height / 2f },
         ) {
-            if (media != null) {
-                // The waveform.
-                Spacer(Modifier.width(27.dp))
-            } else if (metric != null) {
+            if (metric != null) {
                 Text(
                     metric,
                     style = panelText(24.sp, FontWeight.Medium).tabular(),
@@ -457,42 +464,132 @@ private fun Heading(
     }
 }
 
-/** Lets text that is too long run out softly instead of being cut. */
-private fun Modifier.fadeEnd() =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+private fun NowBarActivity.subtitle(): String? =
+    (text?.takeIf { it.isNotBlank() } ?: source).takeUnless { it.isBlank() || it == title }
+
+@Composable
+private fun Modifier.opens(
+    onOpen: (() -> Unit)?,
+    motion: NowBarMotion,
+    interactions: MutableInteractionSource,
+): Modifier {
+    if (onOpen == null) return this
+    // The second tap of a double tap on the capsule must not land here.
+    val isSettled by remember(motion) {
+        derivedStateOf { motion.isExpanded && motion.expansion > 0.9f }
+    }
+    return clickable(
+        interactionSource = interactions,
+        indication = null,
+        enabled = isSettled,
+        onClickLabel = stringResource(R.string.now_bar_open),
+        onClick = onOpen,
+    )
+}
+
+@Composable
+private fun Titles(
+    title: String,
+    subtitle: String?,
+    colors: NowBarColors,
+    maxDetailLines: Int,
+    modifier: Modifier,
+) {
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    AnimatedContent(
+        targetState = title to subtitle,
+        contentKey = { it.first },
+        // A new song pushes the old one out, like a record being changed.
+        transitionSpec = {
+            (fadeIn(spring(1f, 260f)) +
+                    slideInHorizontally(spring(0.78f, 260f)) { it / 4 * direction })
+                .togetherWith(
+                    fadeOut(spring(1f, 900f)) +
+                        slideOutHorizontally(spring(1f, 420f)) { -it / 5 * direction }
+                )
+                .using(SizeTransform(clip = false) { _, _ -> snap() })
+        },
+        modifier = modifier,
+        label = "NowBarTitle",
+    ) { (name, detail) ->
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                name,
+                style = panelText(16.sp, FontWeight.SemiBold),
+                color = colors.ink,
+                maxLines = 1,
+                modifier = Modifier.glide(),
+            )
+            if (detail != null) {
+                Text(
+                    detail,
+                    style = panelText(14.5.sp),
+                    color = colors.quietInk,
+                    maxLines = maxDetailLines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Lets text that is too long for its line glide past, fading at both ends.
+ *
+ * The line reaches a little beyond its start. Text only gets there while it moves, so the fade
+ * doesn't touch it at rest.
+ */
+private fun Modifier.glide() =
+    layout { measurable, constraints ->
+            val lead = GlideLead.roundToPx()
+            val width = constraints.maxWidth
+            val placeable =
+                measurable.measure(
+                    constraints.copy(minWidth = width + lead, maxWidth = width + lead)
+                )
+            layout(width, placeable.height) { placeable.placeRelative(-lead, 0) }
+        }
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithCache {
-            val fade = 18.dp.toPx().coerceAtMost(size.width / 2f)
+            val start = GlideLead.toPx() / size.width
+            val end = 18.dp.toPx() / size.width
             val isRtl = layoutDirection == LayoutDirection.Rtl
             val mask =
-                if (isRtl) {
-                    Brush.horizontalGradient(
-                        listOf(Color.Transparent, Color.Black),
-                        startX = 0f,
-                        endX = fade,
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        listOf(Color.Black, Color.Transparent),
-                        startX = size.width - fade,
-                        endX = size.width,
-                    )
-                }
+                Brush.horizontalGradient(
+                    0f to Color.Transparent,
+                    (if (isRtl) end else start) to Color.Black,
+                    1f - (if (isRtl) start else end) to Color.Black,
+                    1f to Color.Transparent,
+                )
             onDrawWithContent {
                 drawContent()
                 drawRect(mask, blendMode = BlendMode.DstIn)
             }
         }
-        .fillMaxWidth()
+        .basicMarquee(
+            iterations = Int.MAX_VALUE,
+            initialDelayMillis = 1_800,
+            repeatDelayMillis = 2_400,
+        )
+        .padding(start = GlideLead)
+
+private val GlideLead = 10.dp
 
 /**
  * Centers text beside a picture of the given [height], but never higher than [inset]: text runs
  * across the middle of the panel, where the camera is.
  */
-private fun Modifier.centerBelow(inset: Dp, height: Dp) = layout { measurable, constraints ->
+private fun Modifier.centerBelow(
+    inset: Dp,
+    height: Dp,
+    onCentered: (Float) -> Unit,
+) = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minHeight = 0))
     val top = maxOf((height.roundToPx() - placeable.height) / 2, inset.roundToPx())
     layout(placeable.width, maxOf(height.roundToPx(), top + placeable.height)) {
         placeable.placeRelative(0, top)
+        onCentered(top + placeable.height / 2f)
     }
 }
 
@@ -637,7 +734,7 @@ private fun RowScope.ActionButton(
 
 /** Buttons that belong together and share their space: a pressed one pushes the others aside. */
 @Composable
-fun ButtonGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+private fun ButtonGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(
         modifier.fillMaxWidth().height(50.dp),
         horizontalArrangement = Arrangement.spacedBy(BlockGap),
@@ -646,7 +743,7 @@ fun ButtonGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() 
 }
 
 @Composable
-fun Modifier.groupWeight(
+private fun Modifier.groupWeight(
     scope: RowScope,
     interactions: InteractionSource,
     weight: Float,
@@ -659,15 +756,14 @@ fun Modifier.groupWeight(
 
 /** Round at the ends of the group, nearly square inside it, and tighter while pressed. */
 @Composable
-fun groupShape(
+private fun groupShape(
     interactions: InteractionSource,
     isFirst: Boolean,
     isLast: Boolean,
-    isRound: Boolean = false,
 ): Shape {
     val isPressed by interactions.collectIsPressedAsState()
-    val start by corner(isPressed, isFirst || isRound)
-    val end by corner(isPressed, isLast || isRound)
+    val start by corner(isPressed, isFirst)
+    val end by corner(isPressed, isLast)
     return RoundedCornerShape(
         topStart = start.coerceAtLeast(0.dp),
         bottomStart = start.coerceAtLeast(0.dp),
@@ -750,7 +846,7 @@ fun Modifier.hangFromEdge(motion: NowBarMotion, share: Float) = graphicsLayer {
 }
 
 @Composable
-private fun Modifier.pressable(interactions: InteractionSource): Modifier {
+fun Modifier.pressable(interactions: InteractionSource): Modifier {
     val isPressed by interactions.collectIsPressedAsState()
     val scale =
         animateFloatAsState(if (isPressed) 0.95f else 1f, spring(0.55f, 600f), label = "press")
@@ -772,6 +868,12 @@ fun panelText(size: TextUnit, weight: FontWeight = FontWeight.Medium): TextStyle
 
 /** Digits of equal width, so that ticking timers don't jitter. */
 fun TextStyle.tabular() = copy(fontFeatureSettings = "tnum")
+
+/**
+ * The heading already keeps its distance. The buttons are as far from the edge below them as from
+ * the seek bar's line above them.
+ */
+private val PlayerBodyPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 20.dp)
 
 /** Around the block below the heading. Its buttons are round and need less than text. */
 private val BodyPadding = PaddingValues(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 14.dp)

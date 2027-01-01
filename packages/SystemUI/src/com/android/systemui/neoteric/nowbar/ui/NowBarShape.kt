@@ -29,32 +29,51 @@ class CookieShape(private val squareness: Float, private val turn: Float) : Shap
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
-    ): Outline {
-        val path = Path()
-        val centerX = size.width / 2f
-        val centerY = size.height / 2f
-        for (step in 0 until STEPS) {
-            val angle = step * 2f * PI.toFloat() / STEPS
-            val across = cos(angle)
-            val down = sin(angle)
-            val cookie = 1f - DENT + DENT * cos(LOBES * (angle + turn))
-            val square =
-                (abs(across).pow(SQUARENESS) + abs(down).pow(SQUARENESS)).pow(-1f / SQUARENESS)
-            val reach = lerp(cookie, square, squareness)
-            val x = centerX + centerX * reach * across
-            val y = centerY + centerY * reach * down
-            if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
-        return Outline.Generic(path)
+    ): Outline = polarOutline(size) { angle ->
+        val cookie = 1f - DENT + DENT * cos(LOBES * (angle + turn))
+        lerp(cookie, superellipse(angle, SOFT_SQUARE), squareness)
     }
 
     private companion object {
-        const val STEPS = 144
         const val LOBES = 9
         const val DENT = 0.055f
-        const val SQUARENESS = 5f
     }
+}
+
+/** A circle that turns into a soft square as [squareness] goes from 0 to 1. */
+class SquircleShape(private val squareness: Float) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        // Below a circle's exponent the sides would cave in.
+        val exponent = lerp(CIRCLE, SOFT_SQUARE, squareness).coerceAtLeast(CIRCLE)
+        return polarOutline(size) { angle -> superellipse(angle, exponent) }
+    }
+}
+
+private const val CIRCLE = 2f
+private const val SOFT_SQUARE = 5f
+private const val OUTLINE_STEPS = 144
+
+private fun superellipse(angle: Float, exponent: Float): Float =
+    (abs(cos(angle)).pow(exponent) + abs(sin(angle)).pow(exponent)).pow(-1f / exponent)
+
+/** An outline given by how far it is from the center in each direction, 1 being a circle. */
+private inline fun polarOutline(size: Size, reachAt: (Float) -> Float): Outline {
+    val path = Path()
+    val centerX = size.width / 2f
+    val centerY = size.height / 2f
+    for (step in 0 until OUTLINE_STEPS) {
+        val angle = step * 2f * PI.toFloat() / OUTLINE_STEPS
+        val reach = reachAt(angle)
+        val x = centerX + centerX * reach * cos(angle)
+        val y = centerY + centerY * reach * sin(angle)
+        if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    return Outline.Generic(path)
 }
 
 /**

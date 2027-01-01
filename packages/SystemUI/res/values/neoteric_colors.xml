@@ -4,8 +4,7 @@
      SPDX-License-Identifier: Apache-2.0
 -->
 <resources>
-    <!-- NowBar accents. Adjusted at runtime to contrast with the glass. -->
+    <!-- NowBar accents. Adjusted at runtime to contrast with its surface. -->
     <color name="now_bar_capture">#FFFF5A52</color>
     <color name="now_bar_charging">#FF3DD68C</color>
-    <color name="now_bar_flashlight">#FFFFC247</color>
 </resources>
