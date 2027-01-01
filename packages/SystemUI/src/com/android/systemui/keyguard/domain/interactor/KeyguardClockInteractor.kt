@@ -148,11 +148,18 @@ constructor(
 
     init {
         applicationScope.launch {
-            combine(currentClock, areAnyNotificationsPresent) { activeClock, hasNotifs ->
-                    activeClock to hasNotifs
+            combine(
+                    currentClock,
+                    areAnyNotificationsPresent,
+                    mediaCarouselInteractor.hasActiveMedia,
+                ) { activeClock, hasNotifs, hasMedia ->
+                    Triple(activeClock, hasNotifs, hasMedia)
                 }
-                .collect { (activeClock, hasNotifs) ->
-                    (activeClock as? ClockMakerController)?.setHasNotifications(hasNotifs)
+                .collect { (activeClock, hasNotifs, hasMedia) ->
+                    (activeClock as? ClockMakerController)?.apply {
+                        setHasNotifications(hasNotifs)
+                        setHasMedia(hasMedia)
+                    }
                 }
         }
     }

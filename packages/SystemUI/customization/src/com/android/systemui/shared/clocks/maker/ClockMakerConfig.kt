@@ -24,7 +24,13 @@ enum class ClockMakerLayout(val label: String) {
     BIG_HOUR("Hero"),
     SIDE_DATE("Side Date"),
     ANALOG("Analog"),
-    PILL("Glass Pill");
+    PILL("Glass Pill"),
+    IOS_STACKED("Tall"),
+    WORD_CLOCK("Words"),
+    SPLIT_DIAGONAL("Diagonal"),
+    DOT_MATRIX("Matrix"),
+    STACKED_RIGHT("Editorial"),
+    TWO_ROW_COMPACT("Badge");
 
     companion object {
         fun fromName(value: String?): ClockMakerLayout =
@@ -275,6 +281,7 @@ data class ClockMakerConfig(
     val hideSmartspace: Boolean = true,
     val dynamicClock: Boolean = true,
     val dynamicClockScale: Float = 0.68f,
+    val musicClockEnabled: Boolean = false,
     val editMode: ClockMakerEditMode = ClockMakerEditMode.ALL,
     val hourStyle: ClockMakerElementStyle = ClockMakerElementStyle.DEFAULT,
     val minuteStyle: ClockMakerElementStyle = ClockMakerElementStyle.DEFAULT,
@@ -400,6 +407,7 @@ data class ClockMakerConfig(
             put(KEY_HIDE_SMARTSPACE, c.hideSmartspace)
             put(KEY_DYNAMIC_CLOCK, c.dynamicClock)
             put(KEY_DYNAMIC_CLOCK_SCALE, c.dynamicClockScale.toDouble())
+            put(KEY_MUSIC_CLOCK, c.musicClockEnabled)
             put(KEY_EDIT_MODE, c.editMode.name)
             if (!c.hourStyle.isDefault) put(KEY_HOUR_STYLE, c.hourStyle.toJson())
             if (!c.minuteStyle.isDefault) put(KEY_MINUTE_STYLE, c.minuteStyle.toJson())
@@ -545,6 +553,7 @@ data class ClockMakerConfig(
         private const val KEY_HIDE_SMARTSPACE = "hideSs"
         private const val KEY_DYNAMIC_CLOCK = "dynClock"
         private const val KEY_DYNAMIC_CLOCK_SCALE = "dynScale"
+        private const val KEY_MUSIC_CLOCK = "musicClk"
         private const val KEY_EDIT_MODE = "editMode"
         private const val KEY_HOUR_STYLE = "hourStyle"
         private const val KEY_MINUTE_STYLE = "minStyle"
@@ -691,6 +700,7 @@ data class ClockMakerConfig(
                     dynamicClockScale =
                         json.optDouble(KEY_DYNAMIC_CLOCK_SCALE, DEFAULT.dynamicClockScale.toDouble())
                             .toFloat(),
+                    musicClockEnabled = json.optBoolean(KEY_MUSIC_CLOCK, DEFAULT.musicClockEnabled),
                     editMode = ClockMakerEditMode.fromName(json.optString(KEY_EDIT_MODE, null)),
                     hourStyle = ClockMakerElementStyle.fromJson(json.optJSONObject(KEY_HOUR_STYLE)),
                     minuteStyle =

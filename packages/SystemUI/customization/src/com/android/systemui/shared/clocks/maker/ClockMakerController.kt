@@ -97,6 +97,10 @@ class ClockMakerController(
         largeClock.view.setHasNotifications(present, animate)
     }
 
+    fun setHasMedia(active: Boolean) {
+        largeClock.view.setHasMedia(active)
+    }
+
     override fun initialize(isDarkTheme: Boolean, dozeFraction: Float, foldFraction: Float) {
         smallClock.initialize(isDarkTheme, dozeFraction)
         largeClock.initialize(isDarkTheme, dozeFraction)

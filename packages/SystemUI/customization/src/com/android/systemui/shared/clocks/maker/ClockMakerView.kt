@@ -76,6 +76,7 @@ class ClockMakerView(
             val newTilt = clamped.tiltParallax || (clamped.depthEnabled && clamped.depthParallax)
             if (oldTilt != newTilt) updateTiltListener()
             if (oldSubjectUri != clamped.depthSubjectUri) loadDepthSubjectIfNeeded()
+            updateMusicTicker()
             refreshTimeInternal(notifyLayout = false)
             requestLayout()
             invalidate()
@@ -104,6 +105,7 @@ class ClockMakerView(
             invalidateCaches()
             updateSecondsTicker()
             updateTiltListener()
+            updateMusicTicker()
             requestLayout()
             invalidate()
         }
@@ -195,6 +197,35 @@ class ClockMakerView(
     private var notificationFraction: Float = 0f
     private var dynamicAnimator: ValueAnimator? = null
 
+    // Music Clock state (shows animated equalizer pulse when media is active).
+    private var isMediaActive: Boolean = false
+    private var musicPhase: Float = 0f
+    private val musicTickRunnable =
+        object : Runnable {
+            override fun run() {
+                if (!isAttachedToWindow || !isMediaActive || !config.musicClockEnabled || dozeFraction > 0.5f) {
+                    return
+                }
+                musicPhase += 0.38f
+                invalidate()
+                postDelayed(this, 80L)
+            }
+        }
+
+    fun setHasMedia(active: Boolean) {
+        if (isMediaActive == active) return
+        isMediaActive = active
+        updateMusicTicker()
+        invalidate()
+    }
+
+    private fun updateMusicTicker() {
+        removeCallbacks(musicTickRunnable)
+        if (isAttachedToWindow && isMediaActive && config.musicClockEnabled && dozeFraction <= 0.5f) {
+            post(musicTickRunnable)
+        }
+    }
+
     fun setHasNotifications(present: Boolean, animate: Boolean = true) {
         if (hasNotifications == present) return
         hasNotifications = present
@@ -276,11 +307,13 @@ class ClockMakerView(
         super.onAttachedToWindow()
         updateSecondsTicker()
         updateTiltListener()
+        updateMusicTicker()
         loadDepthSubjectIfNeeded()
     }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(secondTickRunnable)
+        removeCallbacks(musicTickRunnable)
         unregisterTiltListener()
         dynamicAnimator?.cancel()
         dynamicAnimator = null
@@ -478,6 +511,12 @@ class ClockMakerView(
                 ClockMakerLayout.HORIZONTAL -> if (isLargeClock) 0.62f else 0.78f
                 ClockMakerLayout.MINIMAL -> if (isLargeClock) 0.50f else 0.66f
                 ClockMakerLayout.VERTICAL_BAR -> if (isLargeClock) 0.66f else 0.72f
+                ClockMakerLayout.IOS_STACKED -> if (isLargeClock) 1.06f else 0.74f
+                ClockMakerLayout.WORD_CLOCK -> if (isLargeClock) 0.34f else 0.48f
+                ClockMakerLayout.SPLIT_DIAGONAL -> if (isLargeClock) 0.78f else 0.68f
+                ClockMakerLayout.DOT_MATRIX -> if (isLargeClock) 0.68f else 0.70f
+                ClockMakerLayout.STACKED_RIGHT -> if (isLargeClock) 0.96f else 0.72f
+                ClockMakerLayout.TWO_ROW_COMPACT -> if (isLargeClock) 0.88f else 0.70f
             }
         return (baseFontSizePx * layoutFactor * config.sizeScale).coerceIn(
             dp(20f),
@@ -708,15 +747,49 @@ class ClockMakerView(
             }
             ClockMakerLayout.STACKED,
             ClockMakerLayout.SPLIT_STACKED,
-            ClockMakerLayout.OUTLINE_DUO -> {
+            ClockMakerLayout.OUTLINE_DUO,
+            ClockMakerLayout.IOS_STACKED,
+            ClockMakerLayout.STACKED_RIGHT -> {
                 primaryPaint.getTextBounds(hourText, 0, hourText.length, bounds)
                 secondaryPaint.getTextBounds(minuteText, 0, minuteText.length, bounds2)
                 val splitOffset = if (layout == ClockMakerLayout.SPLIT_STACKED) timeSize * 0.22f else 0f
-                val lineGap = max(dp(2f), timeSize * 0.08f + extraLineGap)
+                val defaultGap =
+                    when (layout) {
+                        ClockMakerLayout.IOS_STACKED -> timeSize * -0.02f
+                        else -> timeSize * 0.08f
+                    }
+                val lineGap = max(dp(1f), defaultGap + extraLineGap)
+                val stripeW = if (layout == ClockMakerLayout.STACKED_RIGHT) dp(14f) else 0f
                 measuredContentWidth =
-                    (max(bounds.width(), bounds2.width()) + splitOffset) * config.stretchX + pad * 2f
+                    (max(bounds.width(), bounds2.width()) + splitOffset + stripeW) * config.stretchX + pad * 2f
                 measuredContentHeight =
                     (bounds.height() + lineGap + bounds2.height()) * config.stretchY + metaH + pad * 2f
+            }
+            ClockMakerLayout.WORD_CLOCK -> {
+                val (w1, w2) = timeToWords(hourVal, minuteVal)
+                primaryPaint.getTextBounds(w1, 0, w1.length, bounds)
+                secondaryPaint.getTextBounds(w2, 0, w2.length, bounds2)
+                measuredContentWidth = max(bounds.width(), bounds2.width()) * config.stretchX + pad * 2f
+                measuredContentHeight =
+                    (bounds.height() + dp(10f) + bounds2.height()) * config.stretchY + metaH + pad * 2f
+            }
+            ClockMakerLayout.SPLIT_DIAGONAL -> {
+                primaryPaint.getTextBounds(hourText, 0, hourText.length, bounds)
+                secondaryPaint.getTextBounds(minuteText, 0, minuteText.length, bounds2)
+                measuredContentWidth =
+                    (bounds.width() + bounds2.width() + dp(26f)) * config.stretchX + pad * 2f
+                measuredContentHeight =
+                    (bounds.height() + bounds2.height() * 0.55f) * config.stretchY + metaH + pad * 2f
+            }
+            ClockMakerLayout.DOT_MATRIX -> {
+                primaryPaint.getTextBounds(fullTimeText, 0, fullTimeText.length, bounds)
+                measuredContentWidth = (bounds.width() + dp(34f)) * config.stretchX + pad * 2f
+                measuredContentHeight = (bounds.height() + dp(30f)) * config.stretchY + metaH + pad * 2f
+            }
+            ClockMakerLayout.TWO_ROW_COMPACT -> {
+                primaryPaint.getTextBounds(hourText, 0, hourText.length, bounds)
+                measuredContentWidth = (bounds.width() + dp(78f)) * config.stretchX + pad * 2f
+                measuredContentHeight = (bounds.height() + dp(10f)) * config.stretchY + metaH + pad * 2f
             }
             ClockMakerLayout.BIG_HOUR -> {
                 primaryPaint.getTextBounds(hourText, 0, hourText.length, bounds)
@@ -848,7 +921,13 @@ class ClockMakerView(
                     when (layout) {
                         ClockMakerLayout.STACKED,
                         ClockMakerLayout.SPLIT_STACKED,
-                        ClockMakerLayout.OUTLINE_DUO -> drawStacked(canvas, layout)
+                        ClockMakerLayout.OUTLINE_DUO,
+                        ClockMakerLayout.IOS_STACKED,
+                        ClockMakerLayout.STACKED_RIGHT -> drawStacked(canvas, layout)
+                        ClockMakerLayout.WORD_CLOCK -> drawWordClock(canvas)
+                        ClockMakerLayout.SPLIT_DIAGONAL -> drawDiagonal(canvas, depthLayerColor)
+                        ClockMakerLayout.DOT_MATRIX -> drawDotMatrix(canvas, depthLayerColor, depthLayerColor)
+                        ClockMakerLayout.TWO_ROW_COMPACT -> drawTwoRowBadge(canvas, depthLayerColor)
                         ClockMakerLayout.BIG_HOUR -> drawBigHour(canvas)
                         ClockMakerLayout.SIDE_DATE -> drawSideDate(canvas, depthLayerColor)
                         ClockMakerLayout.PILL -> drawPill(canvas, depthLayerColor, depthLayerColor)
@@ -886,7 +965,13 @@ class ClockMakerView(
                 ClockMakerLayout.ANALOG -> drawAnalog(canvas, primaryColor, secondaryColor)
                 ClockMakerLayout.STACKED,
                 ClockMakerLayout.SPLIT_STACKED,
-                ClockMakerLayout.OUTLINE_DUO -> drawStacked(canvas, layout)
+                ClockMakerLayout.OUTLINE_DUO,
+                ClockMakerLayout.IOS_STACKED,
+                ClockMakerLayout.STACKED_RIGHT -> drawStacked(canvas, layout)
+                ClockMakerLayout.WORD_CLOCK -> drawWordClock(canvas)
+                ClockMakerLayout.SPLIT_DIAGONAL -> drawDiagonal(canvas, secondaryColor)
+                ClockMakerLayout.DOT_MATRIX -> drawDotMatrix(canvas, primaryColor, secondaryColor)
+                ClockMakerLayout.TWO_ROW_COMPACT -> drawTwoRowBadge(canvas, secondaryColor)
                 ClockMakerLayout.BIG_HOUR -> drawBigHour(canvas)
                 ClockMakerLayout.SIDE_DATE -> drawSideDate(canvas, secondaryColor)
                 ClockMakerLayout.PILL -> drawPill(canvas, primaryColor, secondaryColor)
@@ -913,6 +998,11 @@ class ClockMakerView(
             subjectDestRect.set(left, top, left + drawW, top + drawH)
             subjectPaint.alpha = (255f * config.depthOpacity).roundToInt().coerceIn(0, 255)
             canvas.drawBitmap(subject, null, subjectDestRect, subjectPaint)
+        }
+
+        // 4. Optional Music Clock equalizer indicator when media is active.
+        if (isLargeClock && config.musicClockEnabled && isMediaActive && !isDozing) {
+            drawMusicEqualizer(canvas, secondaryColor, cx, height - dp(10f) + dynShiftY * 0.35f)
         }
     }
 
@@ -1039,8 +1129,15 @@ class ClockMakerView(
         val mLeft = bounds2.left.toFloat()
         val mTop = bounds2.top.toFloat()
 
-        val lineGap = max(dp(2f), timeSize * 0.08f + extraLineGap)
+        val lineGap =
+            max(
+                dp(1f),
+                (if (layout == ClockMakerLayout.IOS_STACKED) timeSize * -0.02f else timeSize * 0.08f) +
+                    extraLineGap,
+            )
         val splitOffset = if (layout == ClockMakerLayout.SPLIT_STACKED) timeSize * 0.22f else 0f
+        val stripeW = if (layout == ClockMakerLayout.STACKED_RIGHT) dp(4f) else 0f
+        val stripeGap = if (layout == ClockMakerLayout.STACKED_RIGHT) dp(10f) else 0f
         val blockH = hH + lineGap + mH + metaTotal
         var topY = (height - blockH) / 2f
         val padX = dp(8f) + primaryPaint.strokeWidth * 0.5f
@@ -1051,14 +1148,20 @@ class ClockMakerView(
         }
 
         val hX =
-            if (layout == ClockMakerLayout.SPLIT_STACKED) alignX(hW + splitOffset, padX) - hLeft
-            else alignX(hW, padX) - hLeft
+            when (layout) {
+                ClockMakerLayout.SPLIT_STACKED -> alignX(hW + splitOffset, padX) - hLeft
+                ClockMakerLayout.STACKED_RIGHT -> width - padX - stripeW - stripeGap - hW - hLeft
+                else -> alignX(hW, padX) - hLeft
+            }
         drawDigitRun(canvas, hourText, hX, topY - hTop, primaryPaint, 0, config.hourStyle)
 
         val mX =
-            if (layout == ClockMakerLayout.SPLIT_STACKED)
-                alignX(mW + splitOffset, padX) + splitOffset - mLeft
-            else alignX(mW, padX) - mLeft
+            when (layout) {
+                ClockMakerLayout.SPLIT_STACKED ->
+                    alignX(mW + splitOffset, padX) + splitOffset - mLeft
+                ClockMakerLayout.STACKED_RIGHT -> width - padX - stripeW - stripeGap - mW - mLeft
+                else -> alignX(mW, padX) - mLeft
+            }
         drawDigitRun(
             canvas,
             minuteText,
@@ -1069,9 +1172,208 @@ class ClockMakerView(
             config.minuteStyle,
         )
 
+        if (layout == ClockMakerLayout.STACKED_RIGHT && !isDepthPass) {
+            shapePaint.style = Paint.Style.FILL
+            shapePaint.color =
+                if (config.colorMode == ClockMakerColorMode.TWO_TONE) config.secondaryColor
+                else primaryPaint.color
+            shapePaint.alpha = (255 * config.opacity).roundToInt().coerceIn(0, 255)
+            val sx = width - padX - stripeW
+            canvas.drawRoundRect(sx, topY, sx + stripeW, topY + hH + lineGap + mH, stripeW, stripeW, shapePaint)
+        }
+
         if (showMeta && config.datePosition == ClockMakerDatePosition.BOTTOM) {
             drawMeta(canvas, topY + hH + lineGap + mH + metaGap + metaH, meta, padX)
         }
+    }
+
+    private fun drawWordClock(canvas: Canvas) {
+        val (w1, w2) = timeToWords(hourVal, minuteVal)
+        val meta = getMetaLine()
+        val showMeta = meta.isNotBlank() && config.datePosition != ClockMakerDatePosition.INLINE
+        val metaH =
+            if (showMeta) {
+                metaPaint.getTextBounds(meta, 0, meta.length, bounds)
+                bounds.height().toFloat() + dp(10f)
+            } else 0f
+
+        primaryPaint.getTextBounds(w1, 0, w1.length, bounds)
+        val h1 = bounds.height().toFloat()
+        val t1 = bounds.top.toFloat()
+        val l1 = bounds.left.toFloat()
+        val ww1 = bounds.width().toFloat()
+
+        secondaryPaint.getTextBounds(w2, 0, w2.length, bounds2)
+        val h2 = bounds2.height().toFloat()
+        val t2 = bounds2.top.toFloat()
+        val l2 = bounds2.left.toFloat()
+        val ww2 = bounds2.width().toFloat()
+
+        val gap = dp(8f)
+        var topY = (height - (h1 + gap + h2 + metaH)) / 2f
+        val padX = dp(8f)
+        if (showMeta && config.datePosition == ClockMakerDatePosition.TOP) {
+            drawMeta(canvas, topY + metaH - dp(10f), meta, padX)
+            topY += metaH
+        }
+        drawStyledText(canvas, w1, alignX(ww1, padX) - l1, topY - t1, primaryPaint, config.hourStyle)
+        drawStyledText(
+            canvas,
+            w2,
+            alignX(ww2, padX) - l2,
+            topY + h1 + gap - t2,
+            secondaryPaint,
+            config.minuteStyle,
+        )
+        if (showMeta && config.datePosition == ClockMakerDatePosition.BOTTOM) {
+            drawMeta(canvas, topY + h1 + gap + h2 + metaH - dp(2f), meta, padX)
+        }
+    }
+
+    private fun drawDiagonal(canvas: Canvas, accentColor: Int) {
+        primaryPaint.getTextBounds(hourText, 0, hourText.length, bounds)
+        secondaryPaint.getTextBounds(minuteText, 0, minuteText.length, bounds2)
+        val hW = bounds.width().toFloat()
+        val hH = bounds.height().toFloat()
+        val mW = bounds2.width().toFloat()
+        val mH = bounds2.height().toFloat()
+        val slashGap = dp(24f)
+        val totalW = hW + slashGap + mW
+        val totalH = hH + mH * 0.50f
+        val startX = alignX(totalW, dp(8f))
+        val topY = (height - totalH) / 2f
+
+        drawDigitRun(canvas, hourText, startX - bounds.left, topY - bounds.top, primaryPaint, 0, config.hourStyle)
+        if (!isDepthPass) {
+            shapePaint.style = Paint.Style.STROKE
+            shapePaint.strokeWidth = dp(3f)
+            shapePaint.strokeCap = Paint.Cap.ROUND
+            shapePaint.color = accentColor
+            shapePaint.alpha = (255 * config.opacity).roundToInt().coerceIn(0, 255)
+            val sx = startX + hW + slashGap * 0.5f
+            canvas.drawLine(sx + dp(10f), topY + dp(4f), sx - dp(10f), topY + totalH - dp(4f), shapePaint)
+        }
+        drawDigitRun(
+            canvas,
+            minuteText,
+            startX + hW + slashGap - bounds2.left,
+            topY + totalH - mH - bounds2.top,
+            secondaryPaint,
+            2,
+            config.minuteStyle,
+        )
+    }
+
+    private fun drawDotMatrix(canvas: Canvas, primaryColor: Int, accentColor: Int) {
+        primaryPaint.getTextBounds(fullTimeText, 0, fullTimeText.length, bounds)
+        val padX = dp(20f)
+        val padY = dp(16f)
+        val boxW = bounds.width() + padX * 2f
+        val boxH = bounds.height() + padY * 2f
+        val startX = alignX(boxW, dp(6f))
+        val topY = (height - boxH) / 2f
+
+        if (!isDepthPass && dozeFraction <= 0.5f) {
+            pillRect.set(startX, topY, startX + boxW, topY + boxH)
+            shapePaint.style = Paint.Style.FILL
+            shapePaint.color = Color.argb((255 * config.pillAlpha).roundToInt(), 0, 0, 0)
+            canvas.drawRoundRect(pillRect, dp(22f), dp(22f), shapePaint)
+
+            shapePaint.color = primaryColor
+            shapePaint.alpha = 46
+            val step = dp(12f)
+            var gx = startX + dp(10f)
+            while (gx < startX + boxW - dp(8f)) {
+                var gy = topY + dp(10f)
+                while (gy < topY + boxH - dp(8f)) {
+                    canvas.drawCircle(gx, gy, dp(1.2f), shapePaint)
+                    gy += step
+                }
+                gx += step
+            }
+
+            shapePaint.color = accentColor
+            shapePaint.alpha = 235
+            canvas.drawCircle(startX + boxW - dp(12f), topY + dp(12f), dp(3.5f), shapePaint)
+        }
+
+        drawInlineDigits(canvas, startX + padX - bounds.left, topY + padY - bounds.top)
+    }
+
+    private fun drawTwoRowBadge(canvas: Canvas, accentColor: Int) {
+        primaryPaint.getTextBounds(hourText, 0, hourText.length, bounds)
+        val hW = bounds.width().toFloat()
+        val hH = bounds.height().toFloat()
+        val badgeW = dp(64f)
+        val gap = dp(14f)
+        val totalW = hW + gap + badgeW
+        val startX = alignX(totalW, dp(8f))
+        val topY = (height - hH) / 2f
+
+        drawDigitRun(canvas, hourText, startX - bounds.left, topY - bounds.top, primaryPaint, 0, config.hourStyle)
+
+        val bx = startX + hW + gap
+        if (!isDepthPass) {
+            pillRect.set(bx, topY + dp(2f), bx + badgeW, topY + hH - dp(2f))
+            shapePaint.style = Paint.Style.FILL
+            shapePaint.color = accentColor
+            shapePaint.alpha = (255 * config.opacity * 0.90f).roundToInt().coerceIn(0, 255)
+            canvas.drawRoundRect(pillRect, dp(16f), dp(16f), shapePaint)
+
+            val savedColor = metaPaint.color
+            val savedSize = metaPaint.textSize
+            val savedAlpha = metaPaint.alpha
+            metaPaint.color = if (Color.luminance(accentColor) > 0.55f) Color.BLACK else Color.WHITE
+            metaPaint.alpha = 255
+            metaPaint.textSize = dp(22f)
+            val mw = metaPaint.measureText(minuteText)
+            canvas.drawText(minuteText, bx + (badgeW - mw) / 2f, topY + hH * 0.48f, metaPaint)
+
+            metaPaint.textSize = dp(11f)
+            metaPaint.alpha = 220
+            val dayShort = dateText.take(6).uppercase(locale)
+            val dw = metaPaint.measureText(dayShort)
+            canvas.drawText(dayShort, bx + (badgeW - dw) / 2f, topY + hH * 0.78f, metaPaint)
+            metaPaint.color = savedColor
+            metaPaint.textSize = savedSize
+            metaPaint.alpha = savedAlpha
+        }
+    }
+
+    private fun drawMusicEqualizer(canvas: Canvas, accentColor: Int, cx: Float, bottomY: Float) {
+        val barCount = 5
+        val barW = dp(3.5f)
+        val gap = dp(5f)
+        val totalW = barCount * barW + (barCount - 1) * gap
+        val startX = cx - totalW / 2f
+        shapePaint.style = Paint.Style.FILL
+        shapePaint.color = accentColor
+        shapePaint.alpha = 230
+        for (i in 0 until barCount) {
+            val h = dp(5f + (abs(sin(musicPhase + i * 0.9f)) * 11f))
+            val x = startX + i * (barW + gap)
+            canvas.drawRoundRect(x, bottomY - h, x + barW, bottomY, barW / 2f, barW / 2f, shapePaint)
+        }
+    }
+
+    private fun timeToWords(hour: Int, minute: Int): Pair<String, String> {
+        val ones =
+            arrayOf(
+                "TWELVE", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
+                "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN",
+                "SEVENTEEN", "EIGHTEEN", "NINETEEN",
+            )
+        val tens = arrayOf("", "", "TWENTY", "THIRTY", "FORTY", "FIFTY")
+        val hWord = ones[(hour % 12).let { if (it == 0) 0 else it }]
+        val mWord =
+            when {
+                minute == 0 -> "O'CLOCK"
+                minute < 10 -> "OH ${ones[minute]}"
+                minute < 20 -> ones[minute]
+                minute % 10 == 0 -> tens[minute / 10]
+                else -> "${tens[minute / 10]} ${ones[minute % 10]}"
+            }
+        return hWord to mWord
     }
 
     private fun drawBigHour(canvas: Canvas) {
